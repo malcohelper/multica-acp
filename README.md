@@ -17,13 +17,38 @@ In T3 Code, open **Settings → Providers → Add provider → Set up manually �
 
 To register several agents, give each provider a distinct name and supply three separate arguments, `serve`, `--agent`, and the agent ID. Exact unique names also work. Do not put credentials in arguments.
 
+## Commands in a thread
+
+Send a command as a standalone text prompt. If your editor intercepts slash commands, use `mc: status` in place of `/mc status`. Both prefixes support all commands.
+
+| Command | Action |
+| --- | --- |
+| `/mc status` | Refresh runtime availability and show the linked issue ID and last chat task ID |
+| `/mc usage` | Fetch the last chat run's reported input, output and cache tokens by model |
+| `/mc file src/app.ts` | Preview a local file in an ACP permission request and share it after approval. Put instructions on the next line of the same prompt |
+| `/mc review` | Show the proposed diff for that file |
+| `/mc apply` | Request permission to apply the pending edit. Refuse if the file changed |
+| `/mc link DEV-42` | Save an existing issue key or UUID for this session |
+| `/mc post Check the failing test` | Request permission to post this text as an issue comment mentioning the selected agent |
+| `/mc runs` | Show linked issue status, aggregate usage, missing usage count and up to ten recent runs |
+| `/mc unlink` | Clear the local issue association |
+
+For example, send the following as one message, then use `/mc review` and `/mc apply` if a patch is available.
+
+```text
+/mc file src/app.ts
+Handle empty input and return one unified diff.
+```
+
+Use a supervised client for manual approval. Client auto-approval settings may accept ACP requests. The adapter requires an allow-once response for sharing files, applying patches and posting comments. Use a trusted workspace. File sharing supports one existing UTF-8 file up to 64 KiB with a simple relative path. Hidden paths, symlinks and common key files are blocked. Check for sensitive content yourself. Patches must be fenced unified diffs for that file. Pending edits expire on the next chat send or provider restart. Writes replace the file and may lose extended attributes.
+
 ## Behavior and limits
 
-- Sends prompt text and any embedded text resources supplied by your editor to Multica. Review what you share. Remote tools may take actions according to the agent's existing configuration.
-- No local filesystem access for the remote agent, automatic repository upload, shell execution, patch application, or MCP forwarding. Paste a relevant snippet or attach text through your editor.
-- Polls for completion and returns matching assistant messages. No token streaming. A queued run may indicate an offline runtime. Local cancellation, disconnects and the 30-minute timeout stop waiting only. Check the original chat before retrying to avoid duplicate work.
-- Direct chat runs are separate from issues. They drop out of [project-filtered analytics](https://multica.ai/docs/analytics). This release does not create issues, calculate spend or enforce task attribution.
-- Uses the Multica 0.17.3 chat HTTP routes. Server upgrades may change these routes. Seeing an agent in the list does not guarantee permission to invoke it.
+- Prompt text and editor-supplied embedded text go to the remote agent. No automatic repository upload, local shell execution or MCP forwarding.
+- The adapter polls sequenced text events for the active chat task and reconciles them with the final reply. Short runs can finish before the first poll. When events are unavailable, it returns the completed message. Token totals appear when reported.
+- Local cancellation, disconnects and the 30-minute timeout stop waiting only. Check Multica before retrying. Offline runtimes can leave work queued.
+- Linking is local. Only `/mc post` sends an issue comment. Issue readers can see it and it may trigger work. Check `/mc runs` for execution. Ordinary chat remains private and is excluded from [project-filtered analytics](https://multica.ai/docs/analytics). No retroactive attribution.
+- Uses Multica 0.17.3 HTTP routes. Access depends on workspace permissions. Seeing an agent in the list does not guarantee permission to invoke it.
 
 ## Configuration and privacy
 

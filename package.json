@@ -1,6 +1,6 @@
 {
   "name": "multica-acp",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "description": "Use existing Multica chat agents from T3 Code and other ACP clients",
   "type": "module",
   "bin": {
@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.16.1",
+    "diff": "^10.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

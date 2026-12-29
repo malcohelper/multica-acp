@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -26,7 +26,10 @@ test(
   { timeout: 15000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "multica-test-"));
-    let sends = 0;
+    let sends = 0,
+      posts = 0,
+      polls = 0,
+      editing = false;
     const server = createServer(async (req, res) => {
       assert.equal(req.headers.authorization, "Bearer test-only");
       assert.equal(req.headers["x-workspace-id"], "workspace");
@@ -38,10 +41,54 @@ test(
         assert.equal(JSON.parse(body).agent_id, "a");
         return reply({ id: "chat" });
       }
-      if (req.url === "/api/chat/sessions/chat/pending-task") return reply({});
+      if (req.url === "/api/issues/ABC-1" || req.url === "/api/issues/iss")
+        return reply({
+          id: "iss",
+          identifier: "ABC-1",
+          title: "Fix",
+          status: "todo",
+        });
+      if (req.url === "/api/issues/iss/task-runs")
+        return reply([{ id: "abc", status: "running" }]);
+      if (req.url === "/api/issues/iss/usage")
+        return reply({
+          total_input_tokens: 1,
+          total_output_tokens: 2,
+          total_cache_read_tokens: 3,
+          total_cache_write_tokens: 4,
+          unreported_task_count: 1,
+        });
+      if (req.url === "/api/issues/iss/comments") {
+        assert.match(JSON.parse(body).content, /mention:\/\/agent\/a/);
+        posts++;
+        return reply({});
+      }
+      if (req.url === "/api/tasks/run/usage")
+        return reply({
+          usage: [
+            {
+              model: "Test",
+              input_tokens: 1,
+              output_tokens: 2,
+              cache_read_tokens: 3,
+              cache_write_tokens: 4,
+            },
+          ],
+        });
+      if (req.url === "/api/tasks/run/messages")
+        return reply([
+          { task_id: "run", seq: 1, type: "thinking", content: "hidden" },
+          { task_id: "run", seq: 2, type: "text", content: "ans" },
+          { task_id: "run", seq: 2, type: "text", content: "ans" },
+        ]);
+      if (req.url === "/api/chat/sessions/chat/pending-task")
+        return reply(
+          polls++ === 0 ? { task_id: "run", status: "running" } : {},
+        );
       assert.equal(req.url, "/api/chat/sessions/chat/messages");
       if (req.method === "POST") {
         sends++;
+        editing = JSON.parse(body).content.includes("original");
         if (JSON.parse(body).content === "deny") {
           res.statusCode = 403;
           return reply({ error: "private server data" });
@@ -56,7 +103,14 @@ test(
           content: "unrelated",
           task_id: "previous",
         },
-        { id: "new", role: "assistant", content: "answer", task_id: "run" },
+        {
+          id: "new",
+          role: "assistant",
+          content: editing
+            ? "```diff\n--- a/example.txt\n+++ b/example.txt\n@@ -1 +1 @@\n-original\n+updated\n```"
+            : "answer",
+          task_id: "run",
+        },
       ]);
     });
     server.listen(0, "127.0.0.1");
@@ -90,11 +144,26 @@ test(
         p.stdin.write(
           JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n",
         );
-      async function call(method, params) {
+      async function call(method, params, approve = false) {
         write(method, params, ++n);
         const updates = [];
         for (;;) {
           const msg = JSON.parse((await lines.next()).value);
+          if (msg.method === "session/request_permission") {
+            p.stdin.write(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  outcome: {
+                    outcome: "selected",
+                    optionId: approve ? "yes" : "no",
+                  },
+                },
+              }) + "\n",
+            );
+            continue;
+          }
           if (msg.id === n) return { ...msg, updates };
           updates.push(msg.params.update.content.text);
         }
@@ -116,8 +185,13 @@ test(
     const prompt = (text) => ({ sessionId, prompt: [{ type: "text", text }] });
     assert.deepEqual(
       (await a.call("session/prompt", prompt("hello"))).updates,
-      ["answer"],
+      [
+        "ans",
+        "wer",
+        "\n\nTest · input 1 · output 2 · cache read 3 · cache write 4",
+      ],
     );
+    await a.call("session/prompt", prompt("/mc link ABC-1"));
     a.p.stdin.end();
     await once(a.p, "exit");
     const b = await start();
@@ -133,6 +207,23 @@ test(
       (await b.call("session/resume", { ...opts, sessionId })).updates,
       [],
     );
+    const run = (text, yes) => b.call("session/prompt", prompt(text), yes);
+    assert.match((await run("/mc runs")).updates[0], /abc · running/);
+    assert.match((await run("/mc usage")).updates[0], /output 2/);
+    assert.ok((await run("/mc post run")).error);
+    assert.equal(posts, 0);
+    await run("/mc post run", true);
+    assert.equal(posts, 1);
+    const path = join(home, "example.txt");
+    writeFileSync(path, "original\n");
+    assert.ok((await run("/mc file example.txt")).error);
+    assert.equal(sends, 1);
+    await run("/mc file example.txt", true);
+    assert.match((await run("/mc review")).updates[0], /\+updated/);
+    assert.ok((await run("/mc apply")).error);
+    assert.equal(readFileSync(path, "utf8"), "original\n");
+    await run("/mc apply", true);
+    assert.equal(readFileSync(path, "utf8"), "updated\n");
     const denied = await b.call("session/prompt", prompt("deny"));
     assert.match(denied.error.message, /403/);
     assert.doesNotMatch(JSON.stringify(denied), /private server data/);
@@ -140,6 +231,6 @@ test(
     await new Promise((r) => setTimeout(r, 200));
     b.write("session/cancel", { sessionId });
     assert.equal((await wait).result.stopReason, "cancelled");
-    assert.equal(sends, 3);
+    assert.equal(sends, 4);
   },
 );

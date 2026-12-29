@@ -122,3 +122,108 @@ export class API {
     );
   }
 }
+
+const count = z.number().nonnegative();
+export async function usage(api: API, task: string, signal?: AbortSignal) {
+  const { usage } = await api.get(
+    "tasks/" + id.parse(task) + "/usage",
+    z.object({
+      usage: z.array(
+        z.object({
+          model: z.string(),
+          input_tokens: count,
+          output_tokens: count,
+          cache_read_tokens: count,
+          cache_write_tokens: count,
+        }),
+      ),
+    }),
+    undefined,
+    signal,
+  );
+  return usage
+    .map((u) =>
+      [
+        u.model,
+        "input " + u.input_tokens,
+        "output " + u.output_tokens,
+        "cache read " + u.cache_read_tokens,
+        "cache write " + u.cache_write_tokens,
+      ].join(" · "),
+    )
+    .join("\n");
+}
+export async function chunks(
+  api: API,
+  task: string,
+  seq: number,
+  signal: AbortSignal,
+) {
+  const rows = await api.get(
+    "tasks/" + id.parse(task) + "/messages" + (seq < 0 ? "" : "?since=" + seq),
+    z.array(
+      z.object({
+        task_id: id,
+        seq: z.number().int(),
+        type: z.string(),
+        content: z.string().nullish(),
+      }),
+    ),
+    undefined,
+    signal,
+  );
+  return rows
+    .filter((r) => r.task_id === task && r.seq > seq)
+    .sort((a, b) => a.seq - b.seq);
+}
+export async function issue(api: API, key: string, signal: AbortSignal) {
+  if (!/^[\w-]+$/.test(key))
+    throw new RequestError(-32000, "Specify an issue key or UUID");
+  return api.get(
+    "issues/" + key,
+    z.object({
+      id,
+      identifier: z.string(),
+      title: z.string(),
+      status: z.string(),
+    }),
+    undefined,
+    signal,
+  );
+}
+export async function report(api: API, key: string, signal: AbortSignal) {
+  const item = await issue(api, key, signal);
+  const base = "issues/" + item.id;
+  const runs = await api.get(
+    base + "/task-runs",
+    z.array(z.object({ id, status: z.string() })),
+    undefined,
+    signal,
+  );
+  const u = await api.get(
+    base + "/usage",
+    z.object({
+      total_input_tokens: count,
+      total_output_tokens: count,
+      total_cache_read_tokens: count,
+      total_cache_write_tokens: count,
+      unreported_task_count: count,
+    }),
+    undefined,
+    signal,
+  );
+  return [
+    item.identifier + " · " + item.status + " · " + item.title,
+    "Issue tokens · input " +
+      u.total_input_tokens +
+      " · output " +
+      u.total_output_tokens +
+      " · cache read " +
+      u.total_cache_read_tokens +
+      " · cache write " +
+      u.total_cache_write_tokens +
+      " · unreported runs " +
+      u.unreported_task_count,
+    ...runs.slice(0, 10).map((r) => r.id + " · " + r.status),
+  ].join("\n\n");
+}

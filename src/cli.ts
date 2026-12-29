@@ -6,10 +6,30 @@ import { join } from "node:path";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline/promises";
-import { API, home, type Message } from "./api.js";
+import {
+  snapshot,
+  preview,
+  commitPatch,
+  fail,
+  type Snapshot,
+} from "./workspace.js";
+import { z } from "zod";
+import {
+  usage,
+  chunks,
+  issue,
+  report,
+  API,
+  home,
+  type Message,
+} from "./api.js";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
+  if (command === "--version") {
+    console.log("0.5.0");
+    return;
+  }
   if (["--help", "-h", "help"].includes(command)) {
     console.log(
       "multica-acp agents | setup [--agent ID_OR_NAME] | doctor | serve [--agent ID_OR_NAME]\nUses Multica CLI credentials. Text sent via ACP goes to the selected remote chat agent.",
@@ -86,6 +106,11 @@ async function main() {
   db.exec(
     "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, scope TEXT, agent TEXT, cwd TEXT, remote TEXT)",
   );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS tracking(session TEXT PRIMARY KEY, issue TEXT, task TEXT)",
+  );
+
+  const patches = new Map<string, ReturnType<typeof preview>>();
   const loaded = new Map<string, string>();
   const active = new Map<string, AbortController>();
   db.exec(
@@ -175,7 +200,7 @@ async function main() {
       const remote = loaded.get(sessionId);
       if (!remote || active.has(sessionId))
         throw new acp.RequestError(-32000, "Session missing or busy");
-      const content = prompt
+      let content = prompt
         .map((p) => {
           if (p.type === "text") return p.text;
           if (p.type === "resource" && "text" in p.resource)
@@ -194,7 +219,176 @@ async function main() {
         AbortSignal.timeout(30 * 60 * 1000),
       ]);
       try {
+        const say = async (text: string) =>
+          emit(sessionId, { id: "local", role: "assistant", content: text });
+        const done = async (text: string) => {
+          await say(text);
+          return { stopReason: "end_turn" as const };
+        };
+        const allow = async (
+          title: string,
+          detail: string,
+          edit?: ReturnType<typeof preview>,
+        ) => {
+          const result = await conn.client.request(
+            "session/request_permission",
+            {
+              sessionId,
+              toolCall: {
+                toolCallId: randomUUID(),
+                title,
+                kind: edit ? "edit" : "other",
+                content: edit
+                  ? [
+                      {
+                        type: "diff",
+                        path: edit.file.path,
+                        oldText: edit.file.body,
+                        newText: edit.next,
+                      },
+                    ]
+                  : [
+                      {
+                        type: "content",
+                        content: { type: "text", text: detail },
+                      },
+                    ],
+              },
+              options: [
+                { kind: "allow_once", optionId: "yes", name: "Allow once" },
+                { kind: "reject_once", optionId: "no", name: "Reject" },
+              ],
+            },
+            { cancellationSignal: signal, stopWaitingOnCancel: true },
+          );
+          signal.throwIfAborted();
+          if (
+            result.outcome.outcome !== "selected" ||
+            result.outcome.optionId !== "yes"
+          )
+            fail("Permission denied");
+        };
+        db.prepare("INSERT OR IGNORE INTO tracking(session) VALUES(?)").run(
+          sessionId,
+        );
+        const state = db
+          .prepare("SELECT * FROM tracking WHERE session=?")
+          .get(sessionId)!;
+        const cwd = String(
+          db.prepare("SELECT cwd FROM sessions WHERE id=?").get(sessionId)!.cwd,
+        );
+        let file: Snapshot | undefined;
+        content = content.replace(/^mc:(?=\s|$)/, "/mc");
+        if (/^\/mc(?:\s|$)/.test(content)) {
+          if (prompt.length !== 1 || prompt[0].type !== "text")
+            fail("Use a standalone text command");
+          const [line, ...lines] = content.trim().split("\n");
+          const [, cmd, arg = ""] =
+            line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
+          if (cmd === "status")
+            return done(
+              agent.name +
+                " · " +
+                ((await api.agents()).find((a) => a.id === agent.id)
+                  ?.runtime_availability ?? "unknown") +
+                " · issue " +
+                (state.issue ?? "none") +
+                " · last chat run " +
+                (state.task ?? "none"),
+            );
+          if (cmd === "usage")
+            return done(
+              state.task
+                ? (await usage(api, String(state.task), signal)) ||
+                    "No reported usage"
+                : "No chat run",
+            );
+          if (cmd === "link") {
+            const item = await issue(api, arg, signal);
+            db.prepare("UPDATE tracking SET issue=? WHERE session=?").run(
+              item.id,
+              sessionId,
+            );
+            return done(
+              "Linked " +
+                item.identifier +
+                " · " +
+                item.title +
+                ". Only /mc post sends to the issue.",
+            );
+          }
+          if (cmd === "unlink") {
+            db.prepare("UPDATE tracking SET issue=NULL WHERE session=?").run(
+              sessionId,
+            );
+            return done("Unlinked");
+          }
+          if (cmd === "runs" || cmd === "post") {
+            if (!state.issue) fail("Use /mc link KEY first");
+            if (cmd === "runs")
+              return done(await report(api, String(state.issue), signal));
+            const item = await issue(api, String(state.issue), signal);
+            const body = [arg, ...lines].join("\n").trim();
+            if (!body) fail("Provide a task description");
+            const comment =
+              "[@Agent](mention://agent/" + agent.id + ") " + body;
+            await allow(
+              "Post to " + item.identifier + " and mention " + agent.name,
+              comment,
+            );
+            await api.get(
+              "issues/" + item.id + "/comments",
+              z.unknown(),
+              { content: comment },
+              signal,
+            );
+            return done(
+              "Posted to " +
+                item.identifier +
+                ". Check /mc runs for execution status.",
+            );
+          }
+          if (cmd === "review" || cmd === "apply") {
+            const patch = patches.get(sessionId);
+            if (!patch) fail("No pending patch from /mc file");
+            if (cmd === "review") return done("```diff\n" + patch.diff + "```");
+            await allow("Apply " + patch.file.name, patch.diff, patch);
+            commitPatch(patch);
+            patches.delete(sessionId);
+            return done("Applied " + patch.file.name);
+          }
+          if (cmd !== "file")
+            return done(
+              "/mc status · /mc usage · /mc file PATH (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink",
+            );
+          try {
+            file = snapshot(cwd, arg);
+          } catch (e) {
+            if (e instanceof acp.RequestError) throw e;
+            fail("Select an existing UTF-8 file in the workspace");
+          }
+          await allow("Share " + arg + " with " + agent.name, file.body);
+          content = [
+            lines.join("\n") || "Review this file.",
+            "For edits return one fenced diff with unified headers --- a/" +
+              arg +
+              " and +++ b/" +
+              arg +
+              ".",
+            arg,
+            file.body,
+          ].join("\n");
+        }
+        patches.delete(sessionId);
         const sent = await api.send(remote, content, signal);
+        db.prepare("UPDATE tracking SET task=? WHERE session=?").run(
+          sent.task_id,
+          sessionId,
+        );
+        let seq = -1,
+          live = "",
+          streamOK = true;
+
         let idle = 0,
           reported = false;
         for (let i = 0; ; i++) {
@@ -204,6 +398,26 @@ async function main() {
             pending.task_id === sent.task_id ||
             pending.queued_tasks?.some((t) => t.task_id === sent.task_id)
           ) {
+            if (
+              streamOK &&
+              pending.task_id === sent.task_id &&
+              pending.status !== "queued"
+            ) {
+              const events = await chunks(api, sent.task_id, seq, signal).catch(
+                () => {
+                  streamOK = false;
+                  return [];
+                },
+              );
+              for (const ev of events) {
+                if (ev.seq <= seq) continue;
+                seq = ev.seq;
+                if (ev.type === "text" && ev.content) {
+                  live += ev.content;
+                  await say(ev.content);
+                }
+              }
+            }
             if (!reported && i >= 2 && pending.status === "queued") {
               reported = true;
               await conn.client.notify("session/update", {
@@ -237,8 +451,34 @@ async function main() {
                 -32000,
                 "Remote task failed. Check Multica.",
               );
-            await emit(sessionId, m);
           }
+          const answer = replies.map((m) => m.content).join("\n\n");
+          if (!live && streamOK) {
+            const events = await chunks(api, sent.task_id, seq, signal).catch(
+              () => [],
+            );
+            const texts = events
+              .filter((e) => e.type === "text" && e.content)
+              .map((e) => e.content!);
+            if (texts.join("") === answer)
+              for (const text of texts) {
+                await say(text);
+                live += text;
+              }
+          }
+          if (answer.startsWith(live)) await say(answer.slice(live.length));
+          else if (!live.endsWith(answer)) await say("\n\n" + answer);
+          if (file && answer.match(/^```(?:diff|patch)/m)) {
+            try {
+              patches.set(sessionId, preview(file, answer));
+              await say("\n\nUse /mc review or /mc apply.");
+            } catch {
+              await say("\n\nNo clean single-file patch available.");
+            }
+          }
+          const tokens = await usage(api, sent.task_id, signal).catch(() => "");
+          if (tokens) await say("\n\n" + tokens);
+
           return { stopReason: "end_turn" };
         }
       } catch (e) {
