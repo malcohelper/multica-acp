@@ -70,6 +70,9 @@ function Demo() {
   );
 }
 createRoot(document.querySelector("#film")).render(
+  // The composition is silent. Volume 0 keeps the player from opening an
+  // AudioContext, which otherwise leaves Play stuck on the first frame
+  // whenever the audio device fails to resume.
   <Player
     component={Demo}
     compositionWidth={960}
