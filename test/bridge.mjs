@@ -93,6 +93,11 @@ test(
       if (req.method === "POST") {
         sends++;
         const sentText = JSON.parse(body).content;
+        if (sentText.endsWith("Continue")) {
+          assert.ok(sentText.startsWith("T3 history ("));
+          assert.match(sentText, /Project Alpha/);
+          assert.doesNotMatch(sentText, /thread=test/);
+        }
         replyMode = sentText.includes("=== a.txt")
           ? "multi"
           : sentText.includes("original")
@@ -285,6 +290,23 @@ test(
       ).updates[0],
       /context 0 files/,
     );
+    const envelope =
+      "Context handoff (full_thread_summary):\nProvider context handoff. Thread: test.\n\n[Historical user; user_message; thread=test; item=abc; status=completed]\nProject Alpha\n\nUser message:\n";
+    assert.match(
+      (await run(envelope + "mc: handoff preview")).updates.join(""),
+      /Project Alpha/,
+    );
+    assert.match((await run("Continue")).error.message, /Permission denied/);
+    assert.equal(sends, 3);
+    assert.match((await run("Continue", true)).updates.join(""), /answer/);
+    assert.match(
+      (await run(envelope + "mc: handoff status")).updates.join(""),
+      /0 pending/,
+    );
+    assert.match(
+      (await run("mc: handoff off")).updates.join(""),
+      /handoff off/,
+    );
     const denied = await b.call("session/prompt", prompt("deny"));
     assert.match(denied.error.message, /403/);
     assert.doesNotMatch(JSON.stringify(denied), /private server data/);
@@ -292,7 +314,7 @@ test(
     await new Promise((r) => setTimeout(r, 200));
     b.write("session/cancel", { sessionId });
     assert.equal((await wait).result.stopReason, "cancelled");
-    assert.equal(sends, 5);
+    assert.equal(sends, 6);
   },
 );
 

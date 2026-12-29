@@ -365,22 +365,34 @@ function TrackingScene() {
 }
 
 function ResumeScene() {
+  return <Steps />;
+}
+function HandoffScene() {
+  return <Steps handoff />;
+}
+function Steps({ handoff = false }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const pulse = spring({ frame: frame - 34, fps, config: { damping: 15 } });
-  const steps = [
-    { label: "Remote chat missing (404)", at: 4, color: "#cec6b8" },
-    { label: "Open replacement chat", at: 26, color: "#d5b5ff" },
-    { label: "Send recent turns once", at: 50, color: "#b5e3ac" },
-  ];
+  const steps = handoff
+    ? [
+        { label: "T3 selects recent messages", at: 4, color: "#8cc8ff" },
+        { label: "Filter and preview locally", at: 26, color: "#ffd27d" },
+        { label: "Share after ACP approval", at: 50, color: "#80e5d2" },
+      ]
+    : [
+        { label: "Remote chat missing (404)", at: 4, color: "#cec6b8" },
+        { label: "Open replacement chat", at: 26, color: "#d5b5ff" },
+        { label: "Send recent turns once", at: 50, color: "#b5e3ac" },
+      ];
   return (
     <div style={shell}>
       <div style={topRow}>
         <span>
           <Dot color="#d5b5ff" />
-          CHAT RECOVERY
+          {handoff ? "T3 HANDOFF" : "CHAT RECOVERY"}
         </span>
-        <span>ON BY DEFAULT</span>
+        <span>{handoff ? "INBOUND" : "ON BY DEFAULT"}</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {steps.map((st) => {
@@ -425,7 +437,9 @@ function ResumeScene() {
           ...mono,
         }}
       >
-        Up to six exchanges · mc: forget to clear
+        {handoff
+          ? "mc: handoff preview · review before sharing"
+          : "Up to six exchanges · mc: forget to clear"}
       </div>
     </div>
   );
@@ -437,6 +451,7 @@ export const SCENES = {
   diffs: DiffsScene,
   tracking: TrackingScene,
   resume: ResumeScene,
+  handoff: HandoffScene,
 };
 
 export const SETTLED_FRAMES = {
@@ -445,4 +460,5 @@ export const SETTLED_FRAMES = {
   diffs: 96,
   tracking: 65,
   resume: 75,
+  handoff: 75,
 };

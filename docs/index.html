@@ -33,8 +33,8 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./mark.svg" />
-    <script type="module" crossorigin src="/multica-acp/assets/index-NwkjfDVi.js"></script>
-    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-DknbsX9E.css">
+    <script type="module" crossorigin src="/multica-acp/assets/index-C-nA9xUM.js"></script>
+    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-DhD9xEeI.css">
   </head>
   <body>
     <header>
@@ -53,8 +53,8 @@
         <div class="intro">
           <a
             class="release"
-            href="https://github.com/malcohelper/multica-acp/releases/tag/v0.6.6"
-            ><span>v0.6.6</span> Memory on by default ↗</a
+            href="https://github.com/malcohelper/multica-acp/releases/tag/v0.7.0"
+            ><span>v0.7.0</span> T3 context handoff ↗</a
           >
           <h1>Your Multica<br />agent in <em>T3 Code.</em></h1>
           <p>
@@ -332,10 +332,60 @@
               </dl>
             </div>
           </article>
+          <article id="detail-handoff" class="detail-card">
+            <div class="detail-meta">
+              <b>06</b><span class="detail-tag">HANDOFF</span>
+            </div>
+            <div class="detail-body">
+              <h3>Change providers in the same T3 thread</h3>
+              <p>
+                Switch to Multica and send
+                <code>mc: handoff preview</code> first. Review the pending
+                history, then send your next question. The adapter requests
+                permission before sharing history. Choose supervised mode for
+                manual approval.
+              </p>
+              <div class="mini-code">
+                <code>mc: handoff preview</code><code>mc: handoff compact</code
+                ><code>Continue the migration plan.</code>
+              </div>
+              <dl class="spec-grid">
+                <div>
+                  <dt>What transfers</dt>
+                  <dd>
+                    Up to 12 recent chat or plan entries from T3, limited to
+                    8,000 bytes. Compact mode limits the prefix to 2,000 bytes.
+                  </dd>
+                </div>
+                <div>
+                  <dt>What stays out</dt>
+                  <dd>
+                    Tool records, internal IDs and recent duplicates. Common
+                    credential patterns are masked, but sensitive text may
+                    remain.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Local storage</dt>
+                  <dd>
+                    Filtered history waits in plaintext SQLite until sent or
+                    cleared. T3 may retain previews.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Opt out</dt>
+                  <dd>
+                    Use <code>mc: handoff off</code> to discard pending history.
+                    Chat recovery has a separate memory setting.
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </article>
         </div>
 
         <details id="commands" class="cmd-ref">
-          <summary>Command reference · 15 commands</summary>
+          <summary>Command reference · 20 commands</summary>
           <div class="table-wrap">
             <table>
               <thead>
@@ -346,6 +396,26 @@
               </thead>
               <tbody>
                 <tr>
+                  <td><code>mc: handoff [status]</code></td>
+                  <td>Show strategy, pending items and byte counts</td>
+                </tr>
+                <tr>
+                  <td><code>mc: handoff preview</code></td>
+                  <td>Inspect filtered history before sharing</td>
+                </tr>
+                <tr>
+                  <td><code>mc: handoff compact</code></td>
+                  <td>Limit history to 2,000 bytes</td>
+                </tr>
+                <tr>
+                  <td><code>mc: handoff off</code></td>
+                  <td>Discard pending history and disable transfer</td>
+                </tr>
+                <tr>
+                  <td><code>mc: handoff on</code></td>
+                  <td>Enable the normal 8,000-byte limit</td>
+                </tr>
+                <tr>
                   <td><code>mc: memory [on/off]</code></td>
                   <td>
                     Check memory, enable it or clear and disable the recovery
@@ -355,7 +425,7 @@
                 <tr>
                   <td><code>mc: forget</code></td>
                   <td>
-                    Clear local memory and transcript, then disable both for
+                    Clear and disable handoff, memory and transcript caching for
                     this session
                   </td>
                 </tr>

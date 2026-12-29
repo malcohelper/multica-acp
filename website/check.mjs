@@ -46,7 +46,10 @@ try {
       await page.setViewportSize({ width, height: 840 });
     }
     await page.locator(".install button").click();
-    await page.locator(".install button").filter({hasText:/Copied|Selected/}).waitFor({timeout:2000});
+    await page
+      .locator(".install button")
+      .filter({ hasText: /Copied|Selected/ })
+      .waitFor({ timeout: 2000 });
     const navOk = await page.evaluate(() => {
       const nav = document.querySelector("nav");
       return {
@@ -68,7 +71,7 @@ try {
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${process.env.OUT}/features-${width}.png` });
 
-    for (const id of ["stream", "context", "tracking", "resume"]) {
+    for (const id of ["stream", "context", "tracking", "resume", "handoff"]) {
       await page.locator("#tab-" + id).click();
       assert.equal(await page.locator(".example>div").count(), 4);
     }
@@ -96,7 +99,7 @@ try {
       await page.locator("#commands").evaluate((el) => el.open),
       true,
     );
-    assert.equal(await page.locator("tbody tr").count(), 15);
+    assert.equal(await page.locator("tbody tr").count(), 20);
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth,

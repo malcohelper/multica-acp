@@ -40,6 +40,22 @@ Start a thread with **Multica** and send `mc: status` to check runtime availabil
 
 </details>
 
+## Switch providers in T3 Code
+
+In the same thread, switch from another provider to Multica. Send `mc: handoff preview` as your first message to inspect the history T3 supplied, then send your request. The adapter asks the ACP client for permission to include pending history. Use supervised mode to review it yourself. A client may approve automatically. Rejecting stops that send and leaves the preview pending. Use `mc: handoff off` to discard it.
+
+| Command | Result |
+| --- | --- |
+| `mc: handoff` or `mc: handoff status` | Mode, T3 strategy, item count and byte sizes |
+| `mc: handoff preview` | Show the pending history prefix in T3 without sending a chat message |
+| `mc: handoff compact` | Reduce the history budget to 2,000 bytes, dropping older text |
+| `mc: handoff off` | Discard pending history and fingerprints, ignore incoming history for this session |
+| `mc: handoff on` | Restore the normal 8,000-byte budget for future transfers |
+
+T3 chooses full or incremental history. This adapter handles incoming T3 inline envelopes with a distinct current message. It keeps up to 12 recent completed messages or plans (1,500 characters each), skips tool output and filters common credential patterns. This is best-effort. Prose, pasted code and replies may contain private data. The filter does not cover your current request, attachments, or the separate recovery buffer. Avoid sensitive material. Ambiguous envelopes are rejected. Unstructured summaries without eligible records contribute no history.
+
+Pending filtered text is stored in local plaintext SQLite until sent or cleared. The adapter remembers up to 128 delivered content fingerprints per session, clears them on chat replacement and never adds the transfer prefix to recovery memory. A separate opt-in transcript may contain the full remote message. `mc: forget` also disables handoff and clears its state. T3 controls outbound transfers to other providers and may retain previews. The adapter cannot recover items T3 omitted.
+
 ## Try a code change
 
 Send both lines as **one message**. Replace the path(s) with existing files in your workspace (quote paths that contain spaces).
@@ -111,7 +127,7 @@ T3 delegates can send standalone `mc:` or `/mc` commands. The adapter recognizes
 
 ### Recover after deleting a Multica chat
 
-Recovery is **on by default** as of 0.6.6. Recent text is sent back to the same agent if the chat returns HTTP 404, including after intentional deletion. Use `mc: memory off` before chatting to opt out. Sessions disabled with `mc: memory off` or `mc: forget` stay disabled until `mc: memory on`. Earlier history is never imported. The adapter stores up to six subsequent completed plain-text exchanges in plaintext SQLite, up to 1,000 characters per message and 12,000 serialized characters total. File commands, embedded resources and local commands are excluded. Ordinary messages and replies can still contain sensitive information.
+Recovery is **on by default** as of 0.6.6. Recent text is sent back to the same agent if the chat returns HTTP 404, including after intentional deletion. Use `mc: memory off` before chatting to opt out. Sessions disabled with `mc: memory off` or `mc: forget` stay disabled until `mc: memory on`. Recovery does not backfill earlier turns. Provider handoff has its own controls. The adapter stores up to six subsequent completed plain-text exchanges in plaintext SQLite, up to 1,000 characters per message and 12,000 serialized characters total. File commands, embedded resources and local commands are excluded. Ordinary messages and replies can still contain sensitive information.
 
 The next message to the replacement chat carries this context once. Loading or resuming alone does not send it. Use `mc: memory off` to erase the recovery buffer. The separate `MULTICA_ACP_CACHE` transcript is never used to rebuild memory. Use `mc: forget` to clear both for this session. It leaves pinned paths, issue links, T3 history and existing remote messages intact. Each new ACP session starts with an empty buffer.
 

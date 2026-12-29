@@ -939,7 +939,7 @@ footer span {
   }
   .motion-toggle {
     grid-column: 3;
-    grid-row: 1;
+    grid-row: 2;
     align-self: end;
     z-index: 1;
   }
@@ -965,6 +965,16 @@ footer span {
     display: inline-flex;
   }
   nav a[href="#commands"] {
+    display: none;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1120px) {
+  .chapter-tab {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .tab-num {
     display: none;
   }
 }

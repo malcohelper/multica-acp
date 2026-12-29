@@ -42,7 +42,10 @@ export function sessionMemory(
       enabled: row ? !!row.enabled : defaultEnabled,
       pending: !!row?.pending,
       forgotten: !!row?.forgotten,
-      turns: JSON.parse(String(row?.turns ?? "[]")) as Turn[],
+      // Pre-0.7 adapters could save a truncated T3 envelope as a normal turn.
+      turns: (JSON.parse(String(row?.turns ?? "[]")) as Turn[]).filter(
+        (t) => !t.user.startsWith("Context handoff ("),
+      ),
     };
   }
   return {

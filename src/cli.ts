@@ -32,9 +32,10 @@ import { unwrapClientPrompt, unwrapDelegateCommand } from "./prompt.js";
 
 import { sessionMemory, displayPrompt } from "./memory.js";
 
-const VERSION = "0.6.6";
+import { handoffs, parseHandoff, withoutHandoff } from "./handoff.js";
+const VERSION = "0.7.0";
 const HELP_COMMANDS =
-  "/mc status · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
+  "/mc status · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
@@ -129,6 +130,7 @@ async function main() {
   );
 
   const memory = sessionMemory(db);
+  const transfer = handoffs(db);
   const patches = new Map<string, PatchSet>();
   const loaded = new Map<string, string>();
   const active = new Map<string, AbortController>();
@@ -182,6 +184,7 @@ async function main() {
         sessionId,
       );
       memory.prepareRecovery(sessionId);
+      transfer.resetRemote(sessionId);
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
@@ -216,7 +219,9 @@ async function main() {
         for (const m of history)
           await emit(
             sessionId,
-            m.role === "user" ? { ...m, content: displayPrompt(m.content) } : m,
+            m.role === "user"
+              ? { ...m, content: withoutHandoff(displayPrompt(m.content)) }
+              : m,
           );
       loaded.set(sessionId, remote);
     } catch (e) {
@@ -286,6 +291,16 @@ async function main() {
         (prompt.length === 1 ||
           content !== raw ||
           unwrapDelegateCommand(content) !== content);
+      const incoming = parseHandoff(content);
+      if (incoming === null || (incoming && !standalone))
+        throw new acp.RequestError(
+          -32000,
+          "Ambiguous T3 handoff. Send the current request separately without attachments.",
+        );
+      if (incoming) {
+        content = incoming.request;
+        transfer.stage(sessionId, incoming);
+      }
       if (!content.trim()) throw new acp.RequestError(-32000, "Empty prompt");
       const ctl = new AbortController();
       active.set(sessionId, ctl);
@@ -296,6 +311,17 @@ async function main() {
       try {
         const say = async (text: string) =>
           emit(sessionId, { id: "local", role: "assistant", content: text });
+        if (
+          incoming &&
+          !incoming.entries.length &&
+          !/(?:mc:|\/mc) handoff/.test(incoming.request)
+        )
+          await emit(sessionId, {
+            id: "local",
+            role: "assistant",
+            content:
+              "[Multica] No eligible T3 history. Only completed chat and plan entries can transfer.\n\n",
+          });
         const done = async (text: string) => {
           await say(text);
           return { stopReason: "end_turn" as const };
@@ -358,6 +384,22 @@ async function main() {
           const [line, ...lines] = content.trim().split("\n");
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
+          if (cmd === "handoff") {
+            if (
+              lines.length ||
+              !["", "status", "preview", "compact", "on", "off"].includes(arg)
+            )
+              return done("Use mc: handoff [status|preview|compact|on|off]");
+            if (arg === "compact" || arg === "on" || arg === "off")
+              transfer.mode(sessionId, arg);
+            const preview = transfer.preview(sessionId);
+            return done(
+              transfer.status(sessionId) +
+                (arg === "preview"
+                  ? "\n\n" + (preview || "No pending history.")
+                  : ""),
+            );
+          }
           if (cmd === "memory" || cmd === "forget") {
             if (
               lines.length ||
@@ -366,8 +408,9 @@ async function main() {
               return done("Use mc: memory [on|off] or mc: forget");
             if (cmd === "forget") {
               memory.clear(sessionId, true);
+              transfer.mode(sessionId, "off");
               return done(
-                "Local memory and transcript cleared. Memory and transcript caching disabled for this session. T3 and Multica history unchanged.",
+                "Local memory and transcript cleared. Handoff cleared and disabled. Memory and transcript caching disabled for this session. T3 and Multica history unchanged.",
               );
             }
             if (arg === "on") memory.enable(sessionId);
@@ -390,6 +433,7 @@ async function main() {
                   ?.runtime_availability ?? "unknown",
                 "stream " + streamMode,
                 memory.status(sessionId),
+                transfer.status(sessionId),
                 "context " + pinned.length + " files",
                 "issue " + (state.issue ?? "none"),
                 "last chat run " + (state.task ?? "none"),
@@ -562,6 +606,16 @@ async function main() {
             detail,
           ].join("\n\n");
         }
+        const historyPrefix = transfer.preview(sessionId);
+        if (historyPrefix)
+          await allow(
+            "Share filtered T3 history with " +
+              agent.name +
+              " (" +
+              Buffer.byteLength(historyPrefix) +
+              " bytes)",
+            historyPrefix,
+          );
         patches.delete(sessionId);
         // Connect WS before sending so fast runs do not miss early events.
         // Failures fall back silently to polling.
@@ -569,7 +623,12 @@ async function main() {
         let activeRemote = remote;
         const send = async () => {
           const prefix = memory.prefix(sessionId);
-          const result = await api.send(activeRemote, prefix + content, signal);
+          const result = await api.send(
+            activeRemote,
+            prefix + historyPrefix + content,
+            signal,
+          );
+          if (historyPrefix) transfer.delivered(sessionId, historyPrefix);
           if (prefix) {
             memory.delivered(sessionId);
             await say(

@@ -97,4 +97,23 @@ export const FEATURES = [
     accent: "#d5b5ff",
     chip: "memory on",
   },
+  {
+    id: "handoff",
+    index: "06",
+    tab: "Handoff",
+    eyebrow: "PROVIDER SWITCH",
+    title: "Switch agents. Keep the plan.",
+    example: [
+      ["Codex", "Use SQLite for the offline queue."],
+      ["You", "mc: handoff preview"],
+      ["Adapter", "2 pending messages · 240 bytes"],
+      ["Multica", "After approval, I can continue the SQLite plan."],
+    ],
+    summary:
+      "Move a T3 thread to Multica. Preview the recent conversation, shorten it or discard it before asking your agent to continue.",
+    note: "mc: handoff preview · mc: handoff off",
+    chip: "delta",
+    detailHref: "#detail-handoff",
+    accent: "#80e5d2",
+  },
 ];

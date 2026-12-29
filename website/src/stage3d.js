@@ -265,6 +265,34 @@ export function createFeatureStage(root, reduced) {
     stage.add(g);
   }
 
+  // Two terminals and a traveling message
+  {
+    const g = new T.Group();
+    for (const side of [-1, 1]) {
+      const x = side * 1.52;
+      const color = side < 0 ? sky : sage;
+      box(g, 1.62, 1.9, 1.3, x, 1.2, 0, cream, 0.14);
+      box(g, 1.36, 1.2, 0.1, x, 1.38, 0.66, ink);
+      for (let i = 0; i < 3; i++)
+        box(
+          g,
+          1 - i * 0.19,
+          0.09,
+          0.04,
+          x - i * 0.08,
+          1.65 - i * 0.25,
+          0.73,
+          color,
+          0.02,
+          color,
+        );
+      box(g, 0.22, 0.12, 0.06, x - 0.45, 0.5, 0.67, orange);
+    }
+    const packet = box(g, 0.48, 0.48, 0.48, 0, 1.6, 0, amber, 0.06, amber);
+    models.handoff = g;
+    animRefs.handoff = { packet };
+    stage.add(g);
+  }
   let active = "stream";
   let pointerX = 0;
   let pointerY = 0;
@@ -291,7 +319,15 @@ export function createFeatureStage(root, reduced) {
       stage.rotation.x += (targetRotX - stage.rotation.x) * 0.08;
     }
 
-    if (active === "stream") {
+    if (active === "handoff") {
+      const t = paused ? 0.5 : (s * 0.45) % 1;
+      animRefs.handoff.packet.position.set(
+        3 * t - 1.5,
+        2.45 + Math.sin(t * Math.PI) * 0.72,
+        0,
+      );
+      animRefs.handoff.packet.rotation.y = t * Math.PI;
+    } else if (active === "stream") {
       animRefs.stream.packets.forEach((p, i) => {
         const phase = paused ? i * 0.33 : (s * 0.55 + i * 0.33) % 1;
         p.position.x = -2.0 + phase * 1.45;
