@@ -1,0 +1,37 @@
+{
+  "name": "multica-acp",
+  "version": "0.1.0",
+  "description": "Use existing Multica chat agents from T3 Code and other ACP clients",
+  "type": "module",
+  "bin": {
+    "multica-acp": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "license": "MIT",
+  "repository": "github:malcohelper/multica-acp",
+  "keywords": [
+    "acp",
+    "multica",
+    "t3-code",
+    "agent-client-protocol"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.16.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}
