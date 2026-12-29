@@ -369,18 +369,18 @@ function ResumeScene() {
   const { fps } = useVideoConfig();
   const pulse = spring({ frame: frame - 34, fps, config: { damping: 15 } });
   const steps = [
-    { label: "Editor restarted", at: 4, color: "#cec6b8" },
-    { label: "SQLite scope verified", at: 26, color: "#d5b5ff" },
-    { label: "session/resume attached", at: 50, color: "#b5e3ac" },
+    { label: "Remote chat missing (404)", at: 4, color: "#cec6b8" },
+    { label: "Open replacement chat", at: 26, color: "#d5b5ff" },
+    { label: "Send recent turns once", at: 50, color: "#b5e3ac" },
   ];
   return (
     <div style={shell}>
       <div style={topRow}>
         <span>
           <Dot color="#d5b5ff" />
-          SESSION MAPPING
+          CHAT RECOVERY
         </span>
-        <span>SCOPED</span>
+        <span>ON BY DEFAULT</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {steps.map((st) => {
@@ -425,7 +425,7 @@ function ResumeScene() {
           ...mono,
         }}
       >
-        (server, workspace, agent, cwd) → remote session
+        Up to six exchanges · mc: forget to clear
       </div>
     </div>
   );

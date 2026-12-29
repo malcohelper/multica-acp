@@ -36,9 +36,17 @@ try {
       );
     }
     await page.goto("https://malcohelper.github.io/multica-acp/");
-    await page.waitForSelector("#computer canvas", { timeout: 9000 });
+    await page.waitForSelector(".desk", { timeout: 9000 });
     await page.screenshot({ path: `${process.env.OUT}/hero-${width}.png` });
 
+    if (process.env.COVERS && width === 1280) {
+      await page.screenshot({ path: "../overview.png" });
+      await page.setViewportSize({ width: 1200, height: 630 });
+      await page.screenshot({ path: "public/overview.jpg", quality: 95 });
+      await page.setViewportSize({ width, height: 840 });
+    }
+    await page.locator(".install button").click();
+    await page.locator(".install button").filter({hasText:/Copied|Selected/}).waitFor({timeout:2000});
     const navOk = await page.evaluate(() => {
       const nav = document.querySelector("nav");
       return {
@@ -52,7 +60,7 @@ try {
     assert.equal(navOk.pageOverflow, false, `page overflow at ${width}`);
     assert.equal(navOk.navOverflow, false, `nav overflow at ${width}`);
     assert(navOk.items.includes("Features"), "Features nav missing");
-    assert(navOk.items.includes("Details"), "Details nav missing");
+    assert(navOk.items.includes("Setup"), "Setup nav missing");
 
     await page.locator("#features").scrollIntoViewIfNeeded();
     await page.waitForSelector(".chapter-tab", { timeout: 8000 });
@@ -60,6 +68,14 @@ try {
     await page.waitForTimeout(350);
     await page.screenshot({ path: `${process.env.OUT}/features-${width}.png` });
 
+    for (const id of ["stream", "context", "tracking", "resume"]) {
+      await page.locator("#tab-" + id).click();
+      assert.equal(await page.locator(".example>div").count(), 4);
+    }
+    await page.locator(".example-bar button").click();
+    await page.locator(".remotion-frame").waitFor();
+    await page.locator(".example-bar button").click();
+    await page.locator(".example").waitFor();
     // Switch chapter tab to Diffs and verify both panel text and deep link update.
     await page.locator("#tab-diffs").click();
     await page.getByText("Review every line before applying.").waitFor({
@@ -75,6 +91,18 @@ try {
     await page.locator("#detail-diffs").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${process.env.OUT}/details-${width}.png` });
 
+    await page.locator('nav a[href="#commands"]').click();
+    assert.equal(
+      await page.locator("#commands").evaluate((el) => el.open),
+      true,
+    );
+    assert.equal(await page.locator("tbody tr").count(), 15);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+      false,
+    );
     assert.equal(errors.length, 0, `page errors at ${width}: ${errors}`);
     assert.equal(
       warnings.length,

@@ -2,8 +2,8 @@
   box-sizing: border-box;
 }
 html {
-  --ink: #27221d;
-  --paper: #f7f4eb;
+  --ink: #24231f;
+  --paper: #fcfaf4;
   --paper-alt: #efe9db;
   --surface: #24211f;
   --orange: #c63c08;
@@ -69,7 +69,7 @@ header {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(247, 244, 235, 0.9);
+  background: rgba(252, 250, 244, 0.94);
   backdrop-filter: blur(12px);
 }
 nav {
@@ -97,24 +97,23 @@ summary:hover {
   margin-right: auto;
 }
 #hero {
-  min-height: min(810px, 86svh);
   display: grid;
-  grid-template-columns: 48% 52%;
+  grid-template-columns: 51% 49%;
   align-items: center;
-  padding: 58px 0 82px;
+  padding: 52px 0 50px;
 }
 h1,
 h2 {
-  font-size: clamp(58px, 7.4vw, 106px);
-  line-height: 0.98;
-  letter-spacing: -0.055em;
-  word-spacing: 0.055em;
-  font-weight: 650;
+  font-size: clamp(44px, 5.55vw, 74px);
+  line-height: 1.035;
+  letter-spacing: -0.038em;
+  word-spacing: 0;
+  font-weight: 700;
   margin: 26px 0;
 }
 em {
   font-style: normal;
-  color: var(--orange);
+  color: #df4c16;
 }
 p {
   color: var(--muted);
@@ -123,7 +122,7 @@ p {
   letter-spacing: -0.02em;
 }
 .intro p {
-  max-width: 40ch;
+  max-width: 43ch;
 }
 .label,
 figcaption,
@@ -171,20 +170,6 @@ i {
 figure {
   position: relative;
 }
-#computer {
-  width: 110%;
-  margin-left: -5%;
-  aspect-ratio: 1.04;
-  display: grid;
-  place-items: center;
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 5%,
-    #000 94%,
-    transparent
-  );
-}
 canvas {
   width: 100%;
   height: 100%;
@@ -211,7 +196,7 @@ figcaption {
   padding: 104px 0;
 }
 #features .wrap {
-  padding: 28px 0 60px;
+  padding: 58px 0 68px;
 }
 .wrap.wide {
   max-width: 1140px;
@@ -239,7 +224,7 @@ h2 {
   color: var(--muted-dark);
 }
 .showcase-shell {
-  margin-top: 16px;
+  margin-top: 32px;
 }
 .showcase-bar {
   justify-content: space-between;
@@ -317,7 +302,7 @@ h2 {
 
 .feature-stage {
   display: grid;
-  grid-template-columns: 47% 53%;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
   gap: 24px;
   align-items: stretch;
   margin-top: 16px;
@@ -373,7 +358,7 @@ h2 {
 .stage-copy h3 {
   font-size: clamp(24px, 2.4vw, 32px);
   line-height: 1.1;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
 }
 .stage-copy p {
   font-size: 16px;
@@ -391,7 +376,7 @@ h2 {
   background: var(--orange-bright);
   color: #1f1916;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -420,7 +405,7 @@ h2 {
 }
 .detail-card {
   display: grid;
-  grid-template-columns: 18% 82%;
+  grid-template-columns: 18% minmax(0, 1fr);
   gap: 24px;
   padding: 46px 12px;
   scroll-margin-top: 90px;
@@ -441,7 +426,7 @@ b {
 .detail-body h3 {
   font-size: clamp(26px, 2.8vw, 34px);
   line-height: 1.12;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
 }
 .detail-body p {
   font-size: 17px;
@@ -554,7 +539,7 @@ th {
 .step-row h3 {
   font-size: 28px;
   line-height: 1.15;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
 }
 .step-row p,
 details p {
@@ -652,15 +637,15 @@ footer span {
     font-size: 13px;
     white-space: nowrap;
   }
-  /* Keep brand + Features + Details + GitHub on one crisp row; hero CTA jumps to #setup. */
-  nav a[href="#setup"] {
+
+  nav .repo {
     display: none;
   }
   #hero {
     display: flex;
     flex-direction: column;
     padding: 44px 0 56px;
-    gap: 14px;
+    gap: 24px;
     min-height: 0;
   }
   .intro,
@@ -668,7 +653,7 @@ footer span {
     width: 100%;
   }
   h1 {
-    font-size: clamp(50px, 14.5vw, 80px);
+    font-size: clamp(34px, 10.7vw, 70px);
     margin: 20px 0;
   }
   .actions {
@@ -682,11 +667,7 @@ footer span {
     padding: 10px 17px;
     gap: 4px;
   }
-  #computer {
-    width: 100%;
-    margin: auto;
-    max-width: 450px;
-  }
+
   .wrap {
     padding: 68px 0;
   }
@@ -727,5 +708,263 @@ footer span {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+}
+.desk {
+  display: block;
+  width: 108%;
+  height: auto;
+  margin-left: -4%;
+}
+.release {
+  font:
+    550 13px/1.4 ui-monospace,
+    Menlo,
+    monospace;
+  gap: 10px;
+  letter-spacing: -0.03em;
+  color: #514d47;
+  min-height: 36px;
+}
+.release span {
+  border: 1px solid #f4b194;
+  background: #ffe7d9;
+  color: #a33309;
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+.repo {
+  border: 1px solid #bdbab0;
+  border-radius: 10px;
+  padding: 0 17px;
+}
+.btn,
+.stage-link {
+  border-radius: 10px;
+}
+.install {
+  width: fit-content;
+  margin-top: 20px;
+  background: transparent;
+  padding: 0;
+  gap: 12px;
+  color: #514d47;
+  font-size: 16px;
+}
+.install code:before {
+  content: "$ ";
+  color: #c6410e;
+}
+.install button {
+  background: transparent;
+  color: #494741;
+  padding: 0 8px;
+  font:
+    600 12px ui-monospace,
+    monospace;
+  min-height: 36px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.flow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  width: min(1140px, 89%);
+  margin: auto;
+  padding: 36px 3% 42px;
+}
+.flow > div {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.flow strong {
+  font-size: 19px;
+  letter-spacing: -0.04em;
+}
+.flow div span {
+  color: var(--muted);
+  display: block;
+  font-size: 15px;
+}
+.flow > span {
+  font-size: 30px;
+  color: #a0988b;
+}
+.flow svg {
+  width: 36px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+.example-bar,
+.example > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.example-bar {
+  color: #d7cfc4;
+  font-size: 14px;
+}
+.example-bar button {
+  border: 0;
+  background: transparent;
+  color: var(--orange-bright);
+  min-height: 44px;
+  font-size: 14px;
+}
+.example {
+  background: #181715;
+  padding: 10px 22px;
+  border-radius: 16px;
+  border: 1px solid #ffffff1f;
+}
+.example > div {
+  padding: 13px 0;
+  align-items: baseline;
+  justify-content: start;
+  gap: 12px;
+}
+.example > div + div {
+  border-top: 1px solid #ffffff14;
+}
+.example span {
+  min-width: 82px;
+  color: #a3d99c;
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.example div:nth-child(odd) span {
+  color: #ff9c72;
+}
+.example code {
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+#commands {
+  scroll-margin-top: 90px;
+}
+@media (max-width: 880px) {
+  .flow {
+    padding-inline: 0;
+  }
+  .flow > div {
+    gap: 8px;
+  }
+  .flow div span {
+    font-size: 13px;
+  }
+  .feature-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .desk {
+    width: 100%;
+    margin: auto;
+  }
+  .repo {
+    border: 0;
+    padding: 0;
+  }
+  .flow {
+    flex-direction: column;
+    align-items: start;
+    padding: 28px 0 32px 10%;
+  }
+  .flow > div {
+    gap: 18px;
+  }
+  .flow > span {
+    transform: rotate(90deg);
+    font-size: 22px;
+    margin-left: 6px;
+  }
+  .flow div span {
+    font-size: 15px;
+  }
+  .example > div {
+    display: grid;
+    gap: 6px;
+  }
+  .stage-caption {
+    font-size: 10px;
+  }
+  nav {
+    justify-content: space-between;
+  }
+  .install {
+    font-size: 15px;
+  }
+}
+@media (max-width: 365px) {
+  nav a[href="#setup"] {
+    display: none;
+  }
+  .actions {
+    gap: 10px;
+  }
+  .btn {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 760px) {
+  .desk {
+    max-width: 450px;
+  }
+  .showcase-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .chapter-tabs {
+    grid-column: 1/-1;
+    grid-row: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0;
+  }
+  .chapter-tab,
+  .motion-toggle {
+    font-size: 13px;
+    justify-content: center;
+    border-radius: 9px;
+    padding: 0 4px;
+  }
+  .motion-toggle {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: end;
+    z-index: 1;
+  }
+  .tab-num {
+    display: none;
+  }
+  #features .wrap {
+    padding-top: 40px;
+  }
+  .feature-stage {
+    gap: 12px;
+  }
+  .stage-3d {
+    min-height: 150px;
+    aspect-ratio: 1.7;
+  }
+  .stage-visual {
+    padding: 10px;
+  }
+}
+@media (max-width: 365px) {
+  nav a[href="#setup"] {
+    display: inline-flex;
+  }
+  nav a[href="#commands"] {
+    display: none;
   }
 }

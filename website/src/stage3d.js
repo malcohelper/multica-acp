@@ -271,6 +271,7 @@ export function createFeatureStage(root, reduced) {
   let raf = 0;
   let disposed = false;
   let visible = true;
+  let paused = reduced.matches;
 
   function applyVisibility() {
     for (const [k, g] of Object.entries(models)) g.visible = k === active;
@@ -281,7 +282,7 @@ export function createFeatureStage(root, reduced) {
     const s = t * 0.001;
     const targetRotY = pointerX * 0.38;
     const targetRotX = pointerY * 0.16;
-    if (reduced.matches) {
+    if (paused) {
       stage.rotation.y = 0;
       stage.rotation.x = 0;
     } else {
@@ -292,35 +293,30 @@ export function createFeatureStage(root, reduced) {
 
     if (active === "stream") {
       animRefs.stream.packets.forEach((p, i) => {
-        const phase = reduced.matches ? i * 0.33 : (s * 0.55 + i * 0.33) % 1;
+        const phase = paused ? i * 0.33 : (s * 0.55 + i * 0.33) % 1;
         p.position.x = -2.0 + phase * 1.45;
         p.position.y = 1.15 + Math.sin(phase * Math.PI) * 0.45;
       });
     } else if (active === "context") {
       animRefs.context.cards.forEach((entry, i) => {
         entry.card.position.y =
-          entry.baseY +
-          (reduced.matches ? 0 : Math.sin(s * 1.1 + i * 0.9) * 0.09);
+          entry.baseY + (paused ? 0 : Math.sin(s * 1.1 + i * 0.9) * 0.09);
       });
     } else if (active === "diffs") {
-      const spread = reduced.matches ? 0 : Math.sin(s * 0.95) * 0.09;
+      const spread = paused ? 0 : Math.sin(s * 0.95) * 0.09;
       animRefs.diffs.left.position.x = -0.98 - spread;
       animRefs.diffs.right.position.x = 0.98 + spread;
       animRefs.diffs.badge.position.y =
-        2.75 + (reduced.matches ? 0 : Math.sin(s * 1.8) * 0.1);
+        2.75 + (paused ? 0 : Math.sin(s * 1.8) * 0.1);
     } else if (active === "tracking") {
       animRefs.tracking.chatPill.position.y =
-        1.25 + (reduced.matches ? 0 : Math.sin(s * 1.1) * 0.08);
+        1.25 + (paused ? 0 : Math.sin(s * 1.1) * 0.08);
       animRefs.tracking.bars.forEach((b, i) => {
-        const pulse = reduced.matches
-          ? 1
-          : 0.92 + Math.sin(s * 1.5 + i * 1.1) * 0.1;
+        const pulse = paused ? 1 : 0.92 + Math.sin(s * 1.5 + i * 1.1) * 0.1;
         b.scale.y = pulse;
       });
     } else if (active === "resume") {
-      const drop = reduced.matches
-        ? 0
-        : (Math.sin(s * 1.15) * 0.5 + 0.5) * 0.36;
+      const drop = paused ? 0 : (Math.sin(s * 1.15) * 0.5 + 0.5) * 0.36;
       animRefs.resume.cart.position.y = 2.08 + drop;
     }
 
@@ -342,7 +338,7 @@ export function createFeatureStage(root, reduced) {
 
   function tick(t) {
     if (disposed) return;
-    if (visible && !reduced.matches) {
+    if (visible && !paused) {
       renderFrame(t);
       raf = requestAnimationFrame(tick);
     } else {
@@ -357,12 +353,12 @@ export function createFeatureStage(root, reduced) {
 
   const io = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    if (visible && !reduced.matches && !raf) raf = requestAnimationFrame(tick);
+    if (visible && !paused && !raf) raf = requestAnimationFrame(tick);
   });
   io.observe(root);
 
   const onMove = (e) => {
-    if (reduced.matches || e.pointerType !== "mouse") return;
+    if (paused || e.pointerType !== "mouse") return;
     const r = root.getBoundingClientRect();
     pointerX = ((e.clientX - r.left) / r.width - 0.5) * 2;
     pointerY = ((e.clientY - r.top) / r.height - 0.5) * 1.2;
@@ -374,7 +370,7 @@ export function createFeatureStage(root, reduced) {
   root.addEventListener("pointermove", onMove);
   root.addEventListener("pointerleave", onLeave);
 
-  if (!reduced.matches) raf = requestAnimationFrame(tick);
+  if (!paused) raf = requestAnimationFrame(tick);
 
   return {
     setFeature(id) {
@@ -383,12 +379,13 @@ export function createFeatureStage(root, reduced) {
       applyVisibility();
       renderFrame(performance.now());
     },
-    setPaused(paused) {
+    setPaused(value) {
+      paused = value;
       if (paused) {
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
         renderFrame(0);
-      } else if (visible && !reduced.matches && !raf) {
+      } else if (visible && !paused && !raf) {
         raf = requestAnimationFrame(tick);
       }
     },

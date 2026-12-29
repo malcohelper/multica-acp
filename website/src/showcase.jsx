@@ -8,6 +8,7 @@ import { createFeatureStage } from "./stage3d.js";
 
 function Showcase() {
   const reducedQuery = useRef(matchMedia("(prefers-reduced-motion: reduce)"));
+  const [diagram, setDiagram] = useState(false);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(() => reducedQuery.current.matches);
   const [reduced, setReduced] = useState(() => reducedQuery.current.matches);
@@ -68,27 +69,25 @@ function Showcase() {
     } else {
       player.play();
     }
-  }, [paused, feature.id]);
+  }, [paused, feature.id, diagram]);
 
   function onKeyDown(e) {
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      setIndex((i) => (i + 1) % FEATURES.length);
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      setIndex((i) => (i - 1 + FEATURES.length) % FEATURES.length);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      setIndex(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      setIndex(FEATURES.length - 1);
-    }
+    const next = {
+      ArrowRight: (index + 1) % FEATURES.length,
+      ArrowLeft: (index - 1 + FEATURES.length) % FEATURES.length,
+      Home: 0,
+      End: FEATURES.length - 1,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setIndex(next);
+    e.currentTarget.children[next].focus();
   }
 
   function jumpToDetail() {
     const target = document.querySelector(feature.detailHref);
     if (!target) return;
+    history.pushState(null, "", feature.detailHref);
     target.scrollIntoView({
       behavior: reduced ? "auto" : "smooth",
       block: "start",
@@ -173,25 +172,42 @@ function Showcase() {
         </div>
 
         <div className="stage-copy">
-          <div className="remotion-frame">
-            <Player
-              key={feature.id}
-              ref={playerRef}
-              component={Scene}
-              compositionWidth={640}
-              compositionHeight={380}
-              durationInFrames={120}
-              fps={30}
-              loop
-              autoPlay={!paused}
-              controls={false}
-              initialFrame={SETTLED_FRAMES[feature.id]}
-              initialVolume={0}
-              showVolumeControls={false}
-              acknowledgeRemotionLicense
-              style={{ width: "100%", height: "100%" }}
-            />
+          <div className="example-bar">
+            <span>{diagram ? "How it works" : "T3 Code · Example"}</span>
+            <button onClick={() => setDiagram(!diagram)}>
+              {diagram ? "Show example" : "Show diagram"} ↔
+            </button>
           </div>
+          {!diagram ? (
+            <div className="example">
+              {feature.example.map(([label, line], i) => (
+                <div key={i}>
+                  <span>{label}</span>
+                  <code>{line}</code>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="remotion-frame">
+              <Player
+                key={feature.id}
+                ref={playerRef}
+                component={Scene}
+                compositionWidth={640}
+                compositionHeight={380}
+                durationInFrames={120}
+                fps={30}
+                loop
+                autoPlay={!paused}
+                controls={false}
+                initialFrame={SETTLED_FRAMES[feature.id]}
+                initialVolume={0}
+                showVolumeControls={false}
+                acknowledgeRemotionLicense
+                style={{ width: "100%", height: "100%" }}
+              />
+            </div>
+          )}
           <h3>{feature.title}</h3>
           <p>{feature.summary}</p>
           <div className="stage-actions">

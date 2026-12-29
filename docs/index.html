@@ -9,7 +9,7 @@
       content="Chat with existing Multica agents from T3 Code. Stream replies over WebSocket, pin local context, review multi-file diffs and track issue runs over ACP."
     />
     <link rel="canonical" href="https://malcohelper.github.io/multica-acp/" />
-    <meta name="theme-color" content="#f7f4eb" />
+    <meta name="theme-color" content="#fcfaf4" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="multica-acp" />
     <meta
@@ -29,81 +29,102 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="A retro computer beside the words Your agent. Your editor."
+      content="The Multica ACP adapter connects T3 Code to a remote Multica agent."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./mark.svg" />
-    <script type="module" crossorigin src="/multica-acp/assets/index-BJfeKw8g.js"></script>
-    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-Cl1VB2PF.css">
+    <script type="module" crossorigin src="/multica-acp/assets/index-NwkjfDVi.js"></script>
+    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-DknbsX9E.css">
   </head>
   <body>
     <header>
       <nav>
         <a class="brand" href="#"
           ><img src="./mark.svg" width="32" height="32" alt="" />multica-acp</a
-        ><a href="#features">Features</a><a href="#details">Details</a
-        ><a href="#setup">Setup</a
-        ><a href="https://github.com/malcohelper/multica-acp">GitHub ↗</a>
+        ><a href="#features">Features</a><a href="#commands">Commands</a>
+        <a href="#setup">Setup</a>
+        <a class="repo" href="https://github.com/malcohelper/multica-acp"
+          >GitHub ↗</a
+        >
       </nav>
     </header>
     <main>
       <section id="hero">
         <div class="intro">
-          <div class="label">
-            <i></i> ACP FOR T3 CODE &nbsp; / &nbsp; V0.6.0
-          </div>
-          <h1>Your agent.<br /><em>Your editor.</em></h1>
+          <a
+            class="release"
+            href="https://github.com/malcohelper/multica-acp/releases/tag/v0.6.6"
+            ><span>v0.6.6</span> Memory on by default ↗</a
+          >
+          <h1>Your Multica<br />agent in <em>T3 Code.</em></h1>
           <p>
-            Bring your Multica agent into T3 Code. Stream replies over
-            WebSocket, pin local context and apply reviewed multi-file edits
-            without leaving your thread.
+            Chat with your existing cloud agent, share local files and review
+            code changes right inside your editor.
           </p>
           <div class="actions">
-            <a class="btn" href="#setup">Get started <span>↓</span></a
-            ><a href="#features">Explore features <span>↘</span></a>
+            <a class="btn" href="#setup">Get started <span>→</span></a>
+            <a href="#features">Explore features <span>↓</span></a>
+          </div>
+          <div class="shell install">
+            <code>npm install -g multica-acp</code><button>Copy</button>
           </div>
         </div>
         <figure>
-          <div
-            id="computer"
-            role="img"
-            aria-label="A cream desktop computer with an orange pixel smile on its screen"
-          >
-            <img src="./computer.png" width="100%" alt="" />
-          </div>
-          <figcaption>FIG. 01 &nbsp; / &nbsp; THE LOCAL ADAPTER</figcaption>
+          <img
+            class="desk"
+            src="./desk.svg"
+            width="640"
+            height="530"
+            alt="An orange computer connected to a cloud agent"
+          />
         </figure>
+      </section>
+      <section class="flow" aria-label="How it works">
+        <div>
+          <svg viewBox="0 0 32 32">
+            <rect x="2" y="4" width="28" height="24" rx="4" />
+            <path d="M2 11H30M7 7.5H8M11 7.5H12M9 16L13 19L9 22M17 22H23" />
+          </svg>
+          <div><strong>T3 Code</strong><span>Write in your editor</span></div>
+        </div>
+        <span aria-hidden="true">⟷</span>
+        <div>
+          <img src="./mark.svg" width="36" height="36" alt="" />
+          <div><strong>multica-acp</strong><span>Local ACP adapter</span></div>
+        </div>
+        <span aria-hidden="true">⟷</span>
+        <div>
+          <svg viewBox="0 0 32 32">
+            <path d="M8 25a6 6 0 0 1-1-12 9 9 0 0 1 17-2 7 7 0 0 1 0 14Z" />
+            <path d="M12 16V18M19 16V18" />
+          </svg>
+          <div><strong>Multica</strong><span>Your remote agent</span></div>
+        </div>
       </section>
 
       <section id="features">
         <div class="wrap wide">
           <div class="section-head">
-            <div class="label"><i></i> INTERACTIVE OVERVIEW</div>
-            <h2>Built for daily coding.</h2>
+            <div class="label"><i></i> CORE FEATURES</div>
+            <h2>See it in action.</h2>
             <p>
-              Five focused capabilities powered by live 3D hardware scenes and
-              programmable motion diagrams. Pick a chapter to explore how the
-              adapter works.
+              Choose a workflow to see example messages and replies. This demo
+              runs locally.
             </p>
           </div>
           <div id="features-root"></div>
-          <small class="stage-footnote"
-            >Illustrative diagrams rendered live with Three.js, Remotion and
-            Motion · No credentials or network call required.</small
-          >
         </div>
       </section>
 
       <section id="details" class="wrap wide">
         <div class="section-head">
-          <div class="label"><i></i> FEATURE DETAILS</div>
-          <h2>Every boundary, spelled out.</h2>
+          <div class="label"><i></i> UNDER THE HOOD</div>
+          <h2>What stays local?</h2>
           <p>
-            How each capability behaves on your machine, what crosses the
-            network, and which safeguards apply before anything changes.
+            Follow a message from your editor to Multica, then see how the
+            adapter handles files, edits and chat history.
           </p>
         </div>
-
         <div class="details-list">
           <article id="detail-stream" class="detail-card">
             <div class="detail-meta">
@@ -113,12 +134,10 @@
             <div class="detail-body">
               <h3>WebSocket streaming with polling fallback</h3>
               <p>
-                Before sending a prompt, the adapter opens a connection to
-                Multica&apos;s <code>/ws</code> endpoint, authenticates with a
-                first-message PAT frame, and subscribes to the active
-                <code>task</code> scope after <code>auth_ack</code>. Sequenced
-                text chunks arrive in order through <code>emitChain</code> and
-                completion signals wake the wait loop immediately.
+                The adapter uses your Multica CLI credentials to connect to your
+                existing agent. Your prompt travels to Multica and the reply
+                streams back to the editor. If WebSocket drops, the adapter
+                polls for updates and checks the completed reply.
               </p>
               <dl class="spec-grid">
                 <div>
@@ -190,7 +209,7 @@
               <span class="detail-tag">CODE EDITS</span>
             </div>
             <div class="detail-body">
-              <h3>Multi-file unified diff review &amp; atomic apply</h3>
+              <h3>Review the diff before editing files</h3>
               <p>
                 When the agent responds with fenced unified diff blocks, the
                 adapter validates that every hunk targets only files you shared
@@ -269,30 +288,45 @@
               <span class="detail-tag">PERSISTENCE</span>
             </div>
             <div class="detail-body">
-              <h3>Scoped session mapping &amp; opt-in local cache</h3>
+              <h3>Recent messages can return after you delete a chat</h3>
               <p>
-                Every ACP session maps to a remote chat session in
-                <code>~/.multica-acp/sessions.sqlite</code>, keyed by server,
-                workspace, agent and working directory. Closing and reopening T3
-                reconnects cleanly without mixing repositories or agents.
+                Memory is on by default. If Multica returns a 404, the adapter
+                opens a new chat and sends recent exchanges once with your next
+                message. This also happens after an intentional deletion. Use
+                <code>mc: forget</code> before continuing if you want a fresh
+                start.
               </p>
               <dl class="spec-grid">
                 <div>
-                  <dt>load</dt>
-                  <dd>Reconnects and replays remote history</dd>
-                </div>
-                <div>
-                  <dt>resume</dt>
-                  <dd>Reconnects without replaying past messages</dd>
-                </div>
-                <div>
-                  <dt>Transcript</dt>
-                  <dd>Cached only when <code>MULTICA_ACP_CACHE=1</code></dd>
-                </div>
-                <div>
-                  <dt>Cleanup</dt>
+                  <dt>Local storage</dt>
                   <dd>
-                    Remove <code>~/.multica-acp</code> to clear all local state
+                    Up to six text exchanges in plaintext SQLite, limited to
+                    1,000 characters per message. File commands and embedded
+                    resources are excluded.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Session scope</dt>
+                  <dd>
+                    Each thread maps to a chat by server, workspace, agent and
+                    working directory. Reopening reconnects to the original chat
+                    when available.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Opt out</dt>
+                  <dd>
+                    <code>mc: memory off</code> clears the recovery buffer. Set
+                    <code>MULTICA_ACP_MEMORY=0</code> to start unconfigured
+                    sessions with memory off.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Full transcripts</dt>
+                  <dd>
+                    Separate snapshots require <code>MULTICA_ACP_CACHE=1</code>.
+                    Forgetting clears both local stores for the session. T3 and
+                    remote messages remain.
                   </dd>
                 </div>
               </dl>
@@ -300,8 +334,8 @@
           </article>
         </div>
 
-        <details class="cmd-ref">
-          <summary>Full command reference (mc: / /mc)</summary>
+        <details id="commands" class="cmd-ref">
+          <summary>Command reference · 15 commands</summary>
           <div class="table-wrap">
             <table>
               <thead>
@@ -312,10 +346,24 @@
               </thead>
               <tbody>
                 <tr>
+                  <td><code>mc: memory [on/off]</code></td>
+                  <td>
+                    Check memory, enable it or clear and disable the recovery
+                    buffer
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>mc: forget</code></td>
+                  <td>
+                    Clear local memory and transcript, then disable both for
+                    this session
+                  </td>
+                </tr>
+                <tr>
                   <td><code>mc: status</code></td>
                   <td>
-                    Runtime availability, stream mode, pinned context count,
-                    linked issue and last run ID
+                    Runtime availability, stream mode, memory, pinned context
+                    count, linked issue and last run ID
                   </td>
                 </tr>
                 <tr>
@@ -353,7 +401,10 @@
                 </tr>
                 <tr>
                   <td><code>mc: apply</code></td>
-                  <td>Ask approval and apply pending edits atomically</td>
+                  <td>
+                    Ask for approval and check all target files before applying
+                    changes
+                  </td>
                 </tr>
                 <tr>
                   <td><code>mc: link KEY</code></td>
@@ -382,10 +433,10 @@
       <section id="setup">
         <div class="wrap">
           <div class="label"><i></i> QUICK START</div>
-          <h2>Ready when you are.</h2>
+          <h2>Connect in three steps.</h2>
           <p>
-            Use Node.js 22.13+ and a Multica CLI account with permission to chat
-            with an agent.
+            Use Node.js 22.13 or newer. Sign in with the Multica CLI and select
+            a workspace where you can chat with an agent.
           </p>
           <article class="step-row">
             <b>01</b>
@@ -428,7 +479,9 @@
               Prompts and text supplied by your editor go to Multica. The file
               command asks the client for permission to send up to 8 UTF-8 files
               (64 KiB each, 192 KiB combined). Use supervised mode for manual
-              approvals. Session mappings and pinned file paths stay local.
+              approvals. Pinned paths stay local until shared. Memory is on by
+              default and can resend recent chat after a 404. Use mc: memory off
+              to opt out.
             </p>
           </details>
           <details>
@@ -444,7 +497,8 @@
       </section>
     </main>
     <footer>
-      <span>Independent project · MIT</span
+      <a href="https://github.com/malcohelper/multica-acp">GitHub ↗</a>
+      <span>MIT license</span
       ><a href="https://www.npmjs.com/package/multica-acp">npm ↗</a
       ><a href="https://github.com/malcohelper/multica-acp#readme">Docs ↗</a>
     </footer>

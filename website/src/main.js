@@ -30,7 +30,15 @@ for (const button of document.querySelectorAll(".shell button")) {
   };
 }
 
-import("./computer.js").then((m) => m.draw(reduced)).catch(() => {});
+const commands = document.querySelector("#commands");
+function openCommands() {
+  if (location.hash === "#commands") commands.open = true;
+}
+openCommands();
+window.addEventListener("hashchange", openCommands);
+document.querySelector('a[href="#commands"]').addEventListener("click", () => {
+  commands.open = true;
+});
 
 const featuresEl = document.querySelector("#features");
 if (featuresEl) {
