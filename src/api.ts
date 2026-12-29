@@ -44,6 +44,15 @@ const agent = z.object({
 });
 const message = z.object({
   id,
+  attachments: z
+    .array(
+      z.object({
+        id,
+        filename: z.string(),
+        size_bytes: z.coerce.number().int().nonnegative().nullish(),
+      }),
+    )
+    .nullish(),
   role: z.string(),
   content: z.string(),
   task_id: z.string().nullish(),

@@ -30,12 +30,13 @@ import {
 import { RealtimeClient } from "./realtime.js";
 import { unwrapClientPrompt, unwrapDelegateCommand } from "./prompt.js";
 
-import { sessionMemory, displayPrompt } from "./memory.js";
+import { sessionMemory } from "./memory.js";
 
-import { handoffs, parseHandoff, withoutHandoff } from "./handoff.js";
-const VERSION = "0.7.0";
+import { handoffs, parseHandoff } from "./handoff.js";
+import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
+const VERSION = "0.7.1";
 const HELP_COMMANDS =
-  "/mc status · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
+  "/mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
@@ -129,6 +130,8 @@ async function main() {
     "CREATE TABLE IF NOT EXISTS transcript (session TEXT, id TEXT, role TEXT, content TEXT, PRIMARY KEY(session,id))",
   );
 
+  const sync = chatSync(db);
+  const viewer = fileViewer(db, api);
   const memory = sessionMemory(db);
   const transfer = handoffs(db);
   const patches = new Map<string, PatchSet>();
@@ -215,14 +218,11 @@ async function main() {
     try {
       const history = await api.history(remote);
       cache(sessionId, history);
+      // T3 can discard load-time replay. Only advance delivery IDs on a visible turn.
       if (replay)
-        for (const m of history)
-          await emit(
-            sessionId,
-            m.role === "user"
-              ? { ...m, content: withoutHandoff(displayPrompt(m.content)) }
-              : m,
-          );
+        for (const m of history) {
+          await emit(sessionId, { ...m, content: viewer.replay(sessionId, m) });
+        }
       loaded.set(sessionId, remote);
     } catch (e) {
       if (!(e instanceof MulticaError) || e.status !== 404) throw e;
@@ -379,11 +379,76 @@ async function main() {
         );
         let sharedFiles: Snapshot[] = [];
         content = unwrapDelegateCommand(content).replace(/^mc:(?=\s|$)/, "/mc");
+        let slots = 4;
+        const show = async (files: Attachment[]) => {
+          const rendered: string[] = [];
+          for (const file of files) {
+            if (slots-- <= 0) {
+              rendered.push(cards([file]));
+              continue;
+            }
+            try {
+              rendered.push(
+                await viewer.view(sessionId, file, signal, allow, true),
+              );
+            } catch {
+              signal.throwIfAborted();
+              rendered.push(cards([file]));
+            }
+          }
+          return rendered.join("\n\n");
+        };
+        const pull = async (all = false) => {
+          const history = await api.history(remote, signal);
+          await sync.pull(
+            sessionId,
+            remote,
+            history,
+            String(state.task ?? ""),
+            all,
+            say,
+            show,
+          );
+        };
+        if (!/^\/mc(?:\s|$)/.test(content) || content === "/mc status") {
+          try {
+            await pull();
+          } catch (e) {
+            if (signal.aborted) signal.throwIfAborted();
+            if (!(e instanceof MulticaError && e.status === 404))
+              await say(
+                "[Multica] History unavailable. Retry with mc: sync.\n\n",
+              );
+          }
+        }
         if (/^\/mc(?:\s|$)/.test(content)) {
           if (!standalone) fail("Use a standalone text command");
           const [line, ...lines] = content.trim().split("\n");
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
+          if (cmd === "sync") {
+            if (lines.length || !["", "all"].includes(arg))
+              return done("Use mc: sync [all]");
+            await pull(arg === "all");
+            return done("Multica chat synced.");
+          }
+          if (cmd === "files" || cmd === "download") {
+            if (lines.length || (cmd === "files" ? arg : !arg))
+              return done("Use mc: files or mc: download ID");
+            const files = (await api.history(remote, signal)).flatMap(
+              (m) => m.attachments ?? [],
+            );
+            if (cmd === "files")
+              return done(
+                (await show(files.reverse())) || "No attachments in this chat.",
+              );
+            const file = files.find((f) => f.id === arg);
+            if (!file)
+              fail("Attachment not found in this chat. Use mc: files.");
+            return done(
+              await viewer.view(sessionId, file, signal, allow, false),
+            );
+          }
           if (cmd === "handoff") {
             if (
               lines.length ||
@@ -808,6 +873,13 @@ async function main() {
             }
             if (answer.startsWith(live)) await say(answer.slice(live.length));
             else if (!live.endsWith(answer)) await say("\n\n" + answer);
+            const attachments = await show(
+              replies.flatMap((m) => m.attachments ?? []),
+            );
+            if (attachments) await say("\n\n" + attachments);
+            for (const m of history)
+              if (m.id === sent.message_id || m.task_id === sent.task_id)
+                sync.mark(sessionId, activeRemote, m);
             if (sharedFiles.length && answer.match(/^```(?:diff|patch)/m)) {
               try {
                 const patchSet = previewMany(sharedFiles, answer);

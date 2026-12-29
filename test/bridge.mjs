@@ -26,6 +26,15 @@ test(
   { timeout: 15000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "multica-test-"));
+    const external = [];
+    const html =
+      "<html><head><title>Page</title></head><body><h1>Xin Chào!</h1><script>secret()</script></body></html>";
+    const attachment = {
+      id: "file-md",
+      filename: "hello.md",
+      size_bytes: 13,
+      download_url: "https://example.org/private-signed-link",
+    };
     let sends = 0,
       posts = 0,
       polls = 0,
@@ -41,6 +50,16 @@ test(
       let body = "";
       for await (const part of req) body += part;
       if (req.url === "/api/agents") return reply([{ id: "a", name: "Test" }]);
+      if (req.url === "/api/attachments/file-md")
+        return reply({ ...attachment, download_url: "/blob" });
+      if (req.url === "/api/attachments/file-html")
+        return reply({
+          id: "file-html",
+          download_url: "/page",
+          size_bytes: Buffer.byteLength(html),
+        });
+      if (req.url === "/page") return res.end(html);
+      if (req.url === "/blob") return res.end("Hello world!\n");
       if (req.url === "/api/chat/sessions") {
         assert.equal(JSON.parse(body).agent_id, "a");
         return reply({ id: "chat" });
@@ -109,6 +128,7 @@ test(
         }
         return reply({ task_id: "run", message_id: "input" });
       }
+      if (!sends) return reply([]);
       reply([
         { id: "input", role: "user", content: "hello", task_id: "run" },
         {
@@ -119,6 +139,7 @@ test(
         },
         {
           id: "new",
+          attachments: [attachment],
           role: "assistant",
           content:
             replyMode === "multi"
@@ -143,6 +164,7 @@ test(
                 : "answer",
           task_id: "run",
         },
+        ...external,
       ]);
     });
     server.on("upgrade", (_req, socket) => {
@@ -224,6 +246,7 @@ test(
       [
         "ans",
         "wer",
+        "\n\n📎 **hello.md** · 13 B  \n\`mc: download file-md\`",
         "\n\nTest · input 1 · output 2 · cache read 3 · cache write 4",
       ],
     );
@@ -237,13 +260,56 @@ test(
     );
     assert.deepEqual(
       (await b.call("session/load", { ...opts, sessionId })).updates,
-      ["hello", "unrelated", "answer"],
+      [
+        "hello",
+        "unrelated",
+        "answer\n\n📎 **hello.md** · 13 B  \n\`mc: download file-md\`",
+      ],
     );
     assert.deepEqual(
       (await b.call("session/resume", { ...opts, sessionId })).updates,
       [],
     );
     const run = (text, yes) => b.call("session/prompt", prompt(text), yes);
+    const files = (await run("mc: files")).updates.join("");
+    assert.match(files, /hello.md/);
+    assert.doesNotMatch(files, /private-signed-link/);
+    assert.ok((await run("mc: download unknown", true)).error);
+    assert.ok((await run("mc: download file-md")).error);
+    const saved = (await run("mc: download file-md", true)).updates.join("");
+    const local = saved.match(/\]\((.+hello\.md)\)/)[1];
+    assert.equal(readFileSync(local, "utf8"), "Hello world!\n");
+    assert.match(saved, /Hello world/);
+    assert.equal((await run("mc: files")).updates.join(""), saved);
+    external.push(
+      { id: "web1", role: "user", content: "from web" },
+      {
+        id: "web2",
+        role: "assistant",
+        content: "",
+        attachments: [
+          {
+            id: "file-html",
+            filename: "xin-chao.html",
+            size_bytes: String(Buffer.byteLength(html)),
+          },
+        ],
+      },
+    );
+    await b.call("session/load", { ...opts, sessionId });
+    const delta = (await run("mc: status", true)).updates.join("");
+    assert.match(delta, /from web[\s\S]*xin-chao.html/);
+    assert.doesNotMatch(delta, /hello.md|secret\(\)|<h1>/);
+    assert.match(delta, /Xin Chào/);
+    assert.equal(
+      readFileSync(delta.match(/\]\((.+xin-chao\.html)\)/)[1], "utf8"),
+      html,
+    );
+    assert.deepEqual((await run("mc: sync")).updates, ["Multica chat synced."]);
+    assert.match(
+      (await run("mc: sync all")).updates.join(""),
+      /hello.md[\s\S]*from web/,
+    );
     assert.match((await run("/mc runs")).updates[0], /abc · running/);
     assert.match((await run("/mc usage")).updates[0], /output 2/);
     assert.ok((await run("/mc post run")).error);

@@ -40,6 +40,19 @@ Start a thread with **Multica** and send `mc: status` to check runtime availabil
 
 </details>
 
+## Read Multica messages and attachments in T3
+
+Messages added in the **same Multica chat** appear as labeled excerpts on the next ordinary T3 prompt or `mc: status`. There is no background push while the provider is idle. These excerpts become part of the editor conversation. New delivery IDs persist across restarts without requiring the transcript cache.
+
+| Command | Result |
+| --- | --- |
+| `mc: sync` | Fetch unseen messages and files without sending a chat prompt |
+| `mc: sync all` | Replay all available history, including older messages from before the upgrade |
+| `mc: files` | Preview recent attachments and open saved copies |
+| `mc: download ID` | Request approval to download one attachment from this chat (20 MiB maximum) |
+
+New attachments prompt for a local copy and a preview (up to four files per turn, 5 MiB each). Click the filename to open the full file in T3. Images appear inline. Text previews show up to 1,800 characters. Markdown and HTML previews extract text without running scripts. File excerpts become part of T3 history and can be included in subsequent provider handoffs. If a preview is declined or unavailable, use the download command shown next to the filename. The adapter saves a separate copy under `~/.multica-acp/download-*` (or `MULTICA_ACP_HOME`) and never opens it. Use supervised mode for manual approval. Only open files you trust. Downloads remain on disk after `mc: forget`.
+
 ## Switch providers in T3 Code
 
 In the same thread, switch from another provider to Multica. Send `mc: handoff preview` as your first message to inspect the history T3 supplied, then send your request. The adapter asks the ACP client for permission to include pending history. Use supervised mode to review it yourself. A client may approve automatically. Rejecting stops that send and leaves the preview pending. Use `mc: handoff off` to discard it.
