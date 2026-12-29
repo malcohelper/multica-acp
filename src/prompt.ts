@@ -66,3 +66,14 @@ export function unwrapClientPrompt(
   }
   return raw;
 }
+
+// Keep sender attribution on ordinary chat. Match only the T3-generated
+// header and optional role line directly before a command.
+const DELEGATE_COMMAND =
+  /^\[T3 Code: the agent in T3 thread "[^"\r\n]+" sent this message, not the user\.\]\r?\n(?:[ \t]*\r?\n)*(?:Act as the [\w-]+ sub-agent for this task\.\r?\n(?:[ \t]*\r?\n)*)?(?=(?:mc:|\/mc)(?:\s|$))/;
+
+export function unwrapDelegateCommand(text: string): string {
+  return process.env.MULTICA_ACP_KEEP_CLIENT_ENVELOPE === "1"
+    ? text
+    : text.replace(DELEGATE_COMMAND, "");
+}

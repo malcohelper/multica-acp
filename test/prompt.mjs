@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { unwrapClientPrompt } from "../dist/prompt.js";
+import { unwrapClientPrompt, unwrapDelegateCommand } from "../dist/prompt.js";
 
 test("unwraps full T3 Code prompt envelope and keeps only user request", () => {
   const wrapped = [
@@ -87,5 +87,28 @@ test("respects MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1 opt-out", () => {
   } finally {
     if (prev === undefined) delete process.env.MULTICA_ACP_KEEP_CLIENT_ENVELOPE;
     else process.env.MULTICA_ACP_KEEP_CLIENT_ENVELOPE = prev;
+  }
+});
+
+test("T3 delegate routing matches only a leading sender and an actual command", () => {
+  const header =
+    '[T3 Code: the agent in T3 thread "test-123" sent this message, not the user.]\r\n\r\n';
+  const role = "Act as the test sub-agent for this task.\r\n\r\n";
+  for (const command of [
+    "mc: memory on",
+    "/mc status",
+    "mc: file a.ts\nreview",
+  ]) {
+    assert.equal(unwrapDelegateCommand(header + role + command), command);
+    assert.equal(unwrapDelegateCommand(header + command), command);
+  }
+  for (const text of [
+    header + "hello",
+    "quote: " + header + "mc: forget",
+    header + "explain\nmc: forget",
+    header + "/mcx",
+    header + "mc:forget",
+  ]) {
+    assert.equal(unwrapDelegateCommand(text), text);
   }
 });

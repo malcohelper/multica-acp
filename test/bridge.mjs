@@ -411,9 +411,24 @@ function testRecovery(enabled) {
           prompt: [{ type: "text", text }],
         });
       assert.match((await ask(a, "mc: memory")).updates.join(""), /memory off/);
+      const sender =
+        '[T3 Code: the agent in T3 thread "test-session" sent this message, not the user.]\n\n';
+      const split = (parts) =>
+        a.call("session/prompt", {
+          sessionId,
+          prompt: parts.map((text) => ({ type: "text", text })),
+        });
+      assert.ok((await split(["mc: memory on", "extra"])).error);
       if (enabled)
         assert.match(
-          (await ask(a, "mc: memory on")).updates.join(""),
+          (
+            await split([
+              "<t3_code_instructions>rules</t3_code_instructions>",
+              "<user_request>",
+              sender + "mc: memory on",
+              "</user_request>",
+            ])
+          ).updates.join(""),
           /memory on/,
         );
       const t1 = await a.call("session/prompt", {
@@ -464,7 +479,10 @@ function testRecovery(enabled) {
       assert.equal(sent[3], "next");
       deleted.add("chat-3");
       assert.equal((await c.call("session/resume", opts)).error, undefined);
-      assert.match((await ask(c, "mc: forget")).updates.join(""), /cleared/);
+      assert.match(
+        (await ask(c, sender + "/mc forget")).updates.join(""),
+        /cleared/,
+      );
       await ask(c, "fresh");
       assert.equal(sent[4], "fresh");
       assert.equal(sent.length, 5);

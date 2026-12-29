@@ -106,6 +106,8 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 
 Never put credentials in command arguments. Run setup again after switching workspaces. SQLite stores local session mappings, pinned context paths, issue links and last task IDs. Loading replays remote history. Resuming reconnects without replay. Both need server access.
 
+T3 delegates can send standalone `mc:` or `/mc` commands. The adapter recognizes the T3 sender header for command routing and preserves it on ordinary chat messages. Existing permission checks still apply.
+
 ### Recover after deleting a Multica chat
 
 Recovery is **off by default**. Send `mc: memory on` in the ACP session before chatting. This authorizes sending recent text back to the same agent if the chat returns HTTP 404, including after intentional deletion. The adapter stores up to six subsequent completed plain-text exchanges in plaintext SQLite, up to 1,000 characters per message and 12,000 serialized characters total. File commands, embedded resources and local commands are excluded. Ordinary messages and replies can still contain sensitive information.
