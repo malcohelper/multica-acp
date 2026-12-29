@@ -23,13 +23,14 @@ import {
   issue,
   report,
   API,
+  MulticaError,
   home,
   type Message,
 } from "./api.js";
 import { RealtimeClient } from "./realtime.js";
 import { unwrapClientPrompt } from "./prompt.js";
 
-const VERSION = "0.6.2";
+const VERSION = "0.6.3";
 const HELP_COMMANDS =
   "/mc status · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
@@ -165,6 +166,15 @@ async function main() {
       },
     });
   }
+  async function recreateRemote(sessionId: string): Promise<string> {
+    const fresh = (await api.create(agent.id)).id;
+    db.prepare("UPDATE sessions SET remote=? WHERE id=?").run(fresh, sessionId);
+    db.prepare("UPDATE tracking SET task=NULL WHERE session=?").run(sessionId);
+    loaded.set(sessionId, fresh);
+    return fresh;
+  }
+  const DELETED_NOTICE =
+    "[Multica] Previous remote chat was deleted (404). Started a new chat session — prior remote history is no longer available.\n\n";
   async function restore(sessionId: string, cwd: string, replay: boolean) {
     const row = db
       .prepare(
@@ -177,10 +187,21 @@ async function main() {
         "Unknown session for this workspace, directory or agent",
       );
     const remote = String(row.remote);
-    const history = await api.history(remote);
-    cache(sessionId, history);
-    if (replay) for (const m of history) await emit(sessionId, m);
-    loaded.set(sessionId, remote);
+    try {
+      const history = await api.history(remote);
+      cache(sessionId, history);
+      if (replay) for (const m of history) await emit(sessionId, m);
+      loaded.set(sessionId, remote);
+    } catch (e) {
+      if (!(e instanceof MulticaError) || e.status !== 404) throw e;
+      await recreateRemote(sessionId);
+      if (replay)
+        await emit(sessionId, {
+          id: "local",
+          role: "assistant",
+          content: DELETED_NOTICE.trim(),
+        });
+    }
     return {};
   }
   app
@@ -493,7 +514,16 @@ async function main() {
         // Connect WS before sending so fast runs do not miss early events.
         // Failures fall back silently to polling.
         await realtime.ensureConnected(1500);
-        const sent = await api.send(remote, content, signal);
+        let activeRemote = remote;
+        let sent: { task_id: string; message_id: string };
+        try {
+          sent = await api.send(activeRemote, content, signal);
+        } catch (e) {
+          if (!(e instanceof MulticaError) || e.status !== 404) throw e;
+          activeRemote = await recreateRemote(sessionId);
+          await say(DELETED_NOTICE);
+          sent = await api.send(activeRemote, content, signal);
+        }
         db.prepare("UPDATE tracking SET task=? WHERE session=?").run(
           sent.task_id,
           sessionId,
@@ -512,7 +542,7 @@ async function main() {
           fn?.();
         };
         const unwatch = realtime.watch(sent.task_id, {
-          sessionId: remote,
+          sessionId: activeRemote,
           onText(chunkSeq, text) {
             if (chunkSeq <= seq) return;
             seq = chunkSeq;
@@ -565,7 +595,7 @@ async function main() {
               // On WS, give the task a quick beat to either push events or settle.
               await waitOrWake(150);
             }
-            const pending = await api.pending(remote, signal);
+            const pending = await api.pending(activeRemote, signal);
             if (
               pending.task_id === sent.task_id ||
               pending.queued_tasks?.some((t) => t.task_id === sent.task_id)
@@ -616,7 +646,7 @@ async function main() {
               continue;
             }
             await emitChain;
-            const history = await api.history(remote, signal);
+            const history = await api.history(activeRemote, signal);
             cache(sessionId, history);
             const replies = history.filter(
               (m) => m.role === "assistant" && m.task_id === sent.task_id,

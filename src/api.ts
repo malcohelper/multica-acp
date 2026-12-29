@@ -50,6 +50,25 @@ const message = z.object({
   failure_reason: z.string().nullish(),
 });
 export type Message = z.infer<typeof message>;
+export class MulticaError extends RequestError {
+  constructor(
+    readonly status: number,
+    readonly resource: string,
+    msg?: string,
+  ) {
+    super(
+      -32000,
+      msg ??
+        (status === 404 && resource === "chat"
+          ? "Remote Multica chat session was deleted or not found (HTTP 404)."
+          : "Multica HTTP " +
+            status +
+            " on " +
+            resource +
+            ". Check login, workspace and agent permissions."),
+    );
+  }
+}
 export class API {
   constructor(readonly c = config()) {}
   async get<T>(
@@ -70,15 +89,7 @@ export class API {
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok)
-      throw new RequestError(
-        -32000,
-        "Multica HTTP " +
-          res.status +
-          " on " +
-          path.split("/")[0] +
-          ". Check login, workspace and agent permissions.",
-      );
+    if (!res.ok) throw new MulticaError(res.status, path.split("/")[0]);
     const data = schema.safeParse(await res.json());
     if (!data.success)
       throw new RequestError(-32000, "Unexpected Multica response format");
