@@ -34,8 +34,11 @@ function stripTrailingT3Blocks(text: string): string {
  * `t3_feedback` blocks placed after the user text. Leaves ordinary prompts
  * (including ones that quote tags inside prose) untouched.
  */
-export function unwrapClientPrompt(raw: string): string {
-  if (process.env.MULTICA_ACP_KEEP_CLIENT_ENVELOPE === "1") return raw;
+export function unwrapClientPrompt(
+  raw: string,
+  keep = process.env.MULTICA_ACP_KEEP_CLIENT_ENVELOPE === "1",
+): string {
+  if (keep) return raw;
   const requests = [
     ...raw.matchAll(/<user_request>\r?\n?([\s\S]*?)\r?\n?<\/user_request>/g),
   ];

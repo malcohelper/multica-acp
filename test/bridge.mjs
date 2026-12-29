@@ -296,132 +296,178 @@ test(
   },
 );
 
-test(
-  "recovers cleanly when remote Multica chat is deleted (HTTP 404)",
-  { timeout: 15000 },
-  async (t) => {
-    const home = mkdtempSync(join(tmpdir(), "multica-404-"));
-    let created = 0;
-    const deleted = new Set();
-    const server = createServer(async (req, res) => {
-      if (req.url?.startsWith("/ws?")) {
-        res.statusCode = 404;
-        return res.end();
-      }
-      const reply = (x) => res.end(JSON.stringify(x));
-      let body = "";
-      for await (const part of req) body += part;
-      if (req.url === "/api/agents") return reply([{ id: "a", name: "Test" }]);
-      if (req.url === "/api/chat/sessions" && req.method === "POST") {
-        created++;
-        return reply({ id: `chat-${created}` });
-      }
-      if (req.url?.startsWith("/api/tasks/")) {
-        return reply(req.url.endsWith("/usage") ? { usage: [] } : []);
-      }
-      const m = req.url?.match(/^\/api\/chat\/sessions\/([\w-]+)\/(.+)$/);
-      assert.ok(m, `unexpected URL: ${req.url}`);
-      const [, cid, rest] = m;
-      if (deleted.has(cid)) {
-        res.statusCode = 404;
-        return reply({ error: "not found" });
-      }
-      if (rest === "pending-task") return reply({});
-      if (rest === "messages" && req.method === "POST") {
-        return reply({ task_id: `t-${cid}`, message_id: `m-${cid}` });
-      }
-      if (rest === "messages" && req.method === "GET") {
-        return reply([
-          {
-            id: `r-${cid}`,
-            role: "assistant",
-            content: `reply from ${cid}`,
-            task_id: `t-${cid}`,
-          },
-        ]);
-      }
-      res.statusCode = 404;
-      res.end();
-    });
-    server.on("upgrade", (_req, socket) => {
-      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-      socket.destroy();
-    });
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    t.after(() => {
-      server.closeAllConnections?.();
-      server.close();
-      rmSync(home, { recursive: true, force: true });
-    });
+for (const enabled of [false, true]) testRecovery(enabled);
 
-    const start = async () => {
-      const p = spawn(
-        process.execPath,
-        ["dist/cli.js", "serve", "--agent", "Test"],
-        {
-          env: {
-            ...process.env,
-            MULTICA_ACP_CONFIG: join(home, "none"),
-            MULTICA_TOKEN: "test-only",
-            MULTICA_WORKSPACE_ID: "workspace",
-            MULTICA_SERVER_URL: "http://127.0.0.1:" + server.address().port,
-            MULTICA_ACP_HOME: home,
-          },
-        },
-      );
-      t.after(() => p.kill());
-      const lines = createInterface({ input: p.stdout })[
-        Symbol.asyncIterator
-      ]();
-      let n = 0;
-      async function call(method, params) {
-        const id = ++n;
-        p.stdin.write(
-          JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n",
-        );
-        const updates = [];
-        for (;;) {
-          const msg = JSON.parse((await lines.next()).value);
-          if (msg.id === id) return { ...msg, updates };
-          updates.push(msg.params.update.content.text);
+function testRecovery(enabled) {
+  test(
+    "recovers cleanly when remote Multica chat is deleted (HTTP 404), memory " +
+      enabled,
+    { timeout: 15000 },
+    async (t) => {
+      const home = mkdtempSync(join(tmpdir(), "multica-404-"));
+      let created = 0;
+      const sent = [];
+      const deleted = new Set();
+      const server = createServer(async (req, res) => {
+        if (req.url?.startsWith("/ws?")) {
+          res.statusCode = 404;
+          return res.end();
         }
-      }
-      await call("initialize", { protocolVersion: 1, clientCapabilities: {} });
-      return { call, p };
-    };
+        const reply = (x) => res.end(JSON.stringify(x));
+        let body = "";
+        for await (const part of req) body += part;
+        if (req.url === "/api/agents")
+          return reply([{ id: "a", name: "Test" }]);
+        if (req.url === "/api/chat/sessions" && req.method === "POST") {
+          created++;
+          return reply({ id: `chat-${created}` });
+        }
+        if (req.url?.startsWith("/api/tasks/")) {
+          return reply(req.url.endsWith("/usage") ? { usage: [] } : []);
+        }
+        const m = req.url?.match(/^\/api\/chat\/sessions\/([\w-]+)\/(.+)$/);
+        assert.ok(m, `unexpected URL: ${req.url}`);
+        const [, cid, rest] = m;
+        if (deleted.has(cid)) {
+          res.statusCode = 404;
+          return reply({ error: "not found" });
+        }
+        if (rest === "pending-task") return reply({});
+        if (rest === "messages" && req.method === "POST") {
+          sent.push(JSON.parse(body).content);
+          return reply({ task_id: `t-${cid}`, message_id: `m-${cid}` });
+        }
+        if (rest === "messages" && req.method === "GET") {
+          return reply([
+            {
+              id: `r-${cid}`,
+              role: "assistant",
+              content: `reply from ${cid}`,
+              task_id: `t-${cid}`,
+            },
+          ]);
+        }
+        res.statusCode = 404;
+        res.end();
+      });
+      server.on("upgrade", (_req, socket) => {
+        socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+        socket.destroy();
+      });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      t.after(() => {
+        server.closeAllConnections?.();
+        server.close();
+        rmSync(home, { recursive: true, force: true });
+      });
 
-    const a = await start();
-    const { sessionId } = (
-      await a.call("session/new", { cwd: home, mcpServers: [] })
-    ).result;
-    const t1 = await a.call("session/prompt", {
-      sessionId,
-      prompt: [{ type: "text", text: "first" }],
-    });
-    assert.match(t1.updates.join(""), /reply from chat-1/);
+      const start = async () => {
+        const p = spawn(
+          process.execPath,
+          ["dist/cli.js", "serve", "--agent", "Test"],
+          {
+            env: {
+              ...process.env,
+              MULTICA_ACP_CONFIG: join(home, "none"),
+              MULTICA_TOKEN: "test-only",
+              MULTICA_WORKSPACE_ID: "workspace",
+              MULTICA_SERVER_URL: "http://127.0.0.1:" + server.address().port,
+              MULTICA_ACP_HOME: home,
+            },
+          },
+        );
+        t.after(() => p.kill());
+        const lines = createInterface({ input: p.stdout })[
+          Symbol.asyncIterator
+        ]();
+        let n = 0;
+        async function call(method, params) {
+          const id = ++n;
+          p.stdin.write(
+            JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n",
+          );
+          const updates = [];
+          for (;;) {
+            const msg = JSON.parse((await lines.next()).value);
+            if (msg.id === id) return { ...msg, updates };
+            updates.push(msg.params.update.content.text);
+          }
+        }
+        await call("initialize", {
+          protocolVersion: 1,
+          clientCapabilities: {},
+        });
+        return { call, p };
+      };
 
-    // Delete chat-1 remotely; next turn on the SAME T3 session must recover.
-    deleted.add("chat-1");
-    const t2 = await a.call("session/prompt", {
-      sessionId,
-      prompt: [{ type: "text", text: "second" }],
-    });
-    assert.match(t2.updates.join(""), /deleted \(404\)/);
-    assert.match(t2.updates.join(""), /reply from chat-2/);
-    a.p.stdin.end();
-    await once(a.p, "exit");
+      const a = await start();
+      const { sessionId } = (
+        await a.call("session/new", { cwd: home, mcpServers: [] })
+      ).result;
+      const ask = (client, text) =>
+        client.call("session/prompt", {
+          sessionId,
+          prompt: [{ type: "text", text }],
+        });
+      assert.match((await ask(a, "mc: memory")).updates.join(""), /memory off/);
+      if (enabled)
+        assert.match(
+          (await ask(a, "mc: memory on")).updates.join(""),
+          /memory on/,
+        );
+      const t1 = await a.call("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text: "số 1" }],
+      });
+      assert.match(t1.updates.join(""), /reply from chat-1/);
 
-    // Delete chat-2 remotely before restarting; session/load must recover cleanly.
-    deleted.add("chat-2");
-    const b = await start();
-    const loaded = await b.call("session/load", {
-      cwd: home,
-      mcpServers: [],
-      sessionId,
-    });
-    assert.equal(loaded.error, undefined);
-    assert.match(loaded.updates.join(""), /deleted \(404\)/);
-    assert.equal(created, 3);
-  },
-);
+      // Delete chat-1 remotely; next turn on the SAME T3 session must recover.
+      deleted.add("chat-1");
+      const t2 = await a.call("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text: "tôi vừa trả lời số mấy" }],
+      });
+      assert.match(t2.updates.join(""), /deleted \(404\)/);
+      assert.match(t2.updates.join(""), /reply from chat-2/);
+      assert.equal(sent[0], "số 1");
+      if (enabled) {
+        assert.match(sent[1], /"user":"số 1","assistant":"reply from chat-1"/);
+        assert.ok(sent[1].endsWith("tôi vừa trả lời số mấy"));
+      } else assert.equal(sent[1], "tôi vừa trả lời số mấy");
+      a.p.stdin.end();
+      await once(a.p, "exit");
+
+      // Delete chat-2 remotely before restarting; session/load must recover cleanly.
+      deleted.add("chat-2");
+      const b = await start();
+      const loaded = await b.call("session/load", {
+        cwd: home,
+        mcpServers: [],
+        sessionId,
+      });
+      assert.equal(loaded.error, undefined);
+      assert.match(loaded.updates.join(""), /deleted \(404\)/);
+      assert.equal(created, 3);
+      assert.equal(sent.length, 2);
+      const c = await start();
+      const opts = { cwd: home, mcpServers: [], sessionId };
+      assert.equal((await c.call("session/resume", opts)).error, undefined);
+      await ask(c, "again");
+      assert.equal(sent[2].includes("số 1"), enabled);
+      assert.equal(sent[2].includes("tôi vừa trả lời số mấy"), enabled);
+      assert.equal(
+        sent[2].split("Previous conversation").length,
+        enabled ? 2 : 1,
+      );
+      await ask(c, "next");
+      assert.equal(sent[3], "next");
+      deleted.add("chat-3");
+      assert.equal((await c.call("session/resume", opts)).error, undefined);
+      assert.match((await ask(c, "mc: forget")).updates.join(""), /cleared/);
+      await ask(c, "fresh");
+      assert.equal(sent[4], "fresh");
+      assert.equal(sent.length, 5);
+    },
+  );
+}

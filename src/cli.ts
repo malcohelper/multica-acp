@@ -30,9 +30,11 @@ import {
 import { RealtimeClient } from "./realtime.js";
 import { unwrapClientPrompt } from "./prompt.js";
 
-const VERSION = "0.6.3";
+import { sessionMemory, displayPrompt } from "./memory.js";
+
+const VERSION = "0.6.4";
 const HELP_COMMANDS =
-  "/mc status · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
+  "/mc status · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
@@ -126,6 +128,7 @@ async function main() {
     "CREATE TABLE IF NOT EXISTS transcript (session TEXT, id TEXT, role TEXT, content TEXT, PRIMARY KEY(session,id))",
   );
 
+  const memory = sessionMemory(db);
   const patches = new Map<string, PatchSet>();
   const loaded = new Map<string, string>();
   const active = new Map<string, AbortController>();
@@ -139,7 +142,8 @@ async function main() {
     ).map((r) => r.path);
   }
   function cache(session: string, history: Message[]) {
-    if (process.env.MULTICA_ACP_CACHE !== "1") return;
+    if (process.env.MULTICA_ACP_CACHE !== "1" || memory.read(session).forgotten)
+      return;
     const put = db.prepare("INSERT OR REPLACE INTO transcript VALUES(?,?,?,?)");
     db.exec("BEGIN");
     try {
@@ -168,13 +172,31 @@ async function main() {
   }
   async function recreateRemote(sessionId: string): Promise<string> {
     const fresh = (await api.create(agent.id)).id;
-    db.prepare("UPDATE sessions SET remote=? WHERE id=?").run(fresh, sessionId);
-    db.prepare("UPDATE tracking SET task=NULL WHERE session=?").run(sessionId);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("UPDATE sessions SET remote=? WHERE id=?").run(
+        fresh,
+        sessionId,
+      );
+      db.prepare("UPDATE tracking SET task=NULL WHERE session=?").run(
+        sessionId,
+      );
+      memory.prepareRecovery(sessionId);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
     loaded.set(sessionId, fresh);
     return fresh;
   }
   const DELETED_NOTICE =
     "[Multica] Previous remote chat was deleted (404). Started a new chat session — prior remote history is no longer available.\n\n";
+  function deletionNotice(session: string) {
+    return memory.prefix(session)
+      ? "[Multica] Previous remote chat was deleted (404). Recent local turns will accompany the next message.\n\n"
+      : DELETED_NOTICE;
+  }
   async function restore(sessionId: string, cwd: string, replay: boolean) {
     const row = db
       .prepare(
@@ -190,7 +212,12 @@ async function main() {
     try {
       const history = await api.history(remote);
       cache(sessionId, history);
-      if (replay) for (const m of history) await emit(sessionId, m);
+      if (replay)
+        for (const m of history)
+          await emit(
+            sessionId,
+            m.role === "user" ? { ...m, content: displayPrompt(m.content) } : m,
+          );
       loaded.set(sessionId, remote);
     } catch (e) {
       if (!(e instanceof MulticaError) || e.status !== 404) throw e;
@@ -199,7 +226,7 @@ async function main() {
         await emit(sessionId, {
           id: "local",
           role: "assistant",
-          content: DELETED_NOTICE.trim(),
+          content: deletionNotice(sessionId).trim(),
         });
     }
     return {};
@@ -328,6 +355,27 @@ async function main() {
           const [line, ...lines] = content.trim().split("\n");
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
+          if (cmd === "memory" || cmd === "forget") {
+            if (
+              lines.length ||
+              (cmd === "forget" ? arg : !["", "on", "off"].includes(arg))
+            )
+              return done("Use mc: memory [on|off] or mc: forget");
+            if (cmd === "forget") {
+              memory.clear(sessionId, true);
+              return done(
+                "Local memory and transcript cleared. Memory and transcript caching disabled for this session. T3 and Multica history unchanged.",
+              );
+            }
+            if (arg === "on") memory.enable(sessionId);
+            if (arg === "off") memory.clear(sessionId, false);
+            return done(
+              memory.status(sessionId) +
+                (arg === "on"
+                  ? " · Future text turns saved locally in plaintext and resent after a chat 404."
+                  : ""),
+            );
+          }
           if (cmd === "status") {
             const pinned = pinnedPaths(sessionId);
             const streamMode =
@@ -338,6 +386,7 @@ async function main() {
                 (await api.agents()).find((a) => a.id === agent.id)
                   ?.runtime_availability ?? "unknown",
                 "stream " + streamMode,
+                memory.status(sessionId),
                 "context " + pinned.length + " files",
                 "issue " + (state.issue ?? "none"),
                 "last chat run " + (state.task ?? "none"),
@@ -515,14 +564,25 @@ async function main() {
         // Failures fall back silently to polling.
         await realtime.ensureConnected(1500);
         let activeRemote = remote;
+        const send = async () => {
+          const prefix = memory.prefix(sessionId);
+          const result = await api.send(activeRemote, prefix + content, signal);
+          if (prefix) {
+            memory.delivered(sessionId);
+            await say(
+              "[Multica] Restored recent local conversation context.\n\n",
+            );
+          }
+          return result;
+        };
         let sent: { task_id: string; message_id: string };
         try {
-          sent = await api.send(activeRemote, content, signal);
+          sent = await send();
         } catch (e) {
           if (!(e instanceof MulticaError) || e.status !== 404) throw e;
           activeRemote = await recreateRemote(sessionId);
-          await say(DELETED_NOTICE);
-          sent = await api.send(activeRemote, content, signal);
+          await say(deletionNotice(sessionId));
+          sent = await send();
         }
         db.prepare("UPDATE tracking SET task=? WHERE session=?").run(
           sent.task_id,
@@ -669,6 +729,12 @@ async function main() {
                 );
             }
             const answer = replies.map((m) => m.content).join("\n\n");
+            if (
+              !sharedFiles.length &&
+              prompt.length === 1 &&
+              prompt[0].type === "text"
+            )
+              memory.remember(sessionId, content, answer);
             if (!live && streamOK) {
               const events = await chunks(api, sent.task_id, seq, signal).catch(
                 () => [],
