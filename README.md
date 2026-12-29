@@ -2,7 +2,7 @@
 
 Chat with your existing Multica agent inside T3 Code or any ACP v1 editor. Stream replies over WebSocket (with polling fallback), keep a thread open across restarts, share multiple local files, review unified diffs and check usage without leaving the editor.
 
-[Product demo](https://malcohelper.github.io/multica-acp/#demo) · [npm](https://www.npmjs.com/package/multica-acp) · [Releases](https://github.com/malcohelper/multica-acp/releases) · [Privacy](#privacy-and-permissions)
+[Interactive overview](https://malcohelper.github.io/multica-acp/#features) · [Feature details](https://malcohelper.github.io/multica-acp/#details) · [npm](https://www.npmjs.com/package/multica-acp) · [Releases](https://github.com/malcohelper/multica-acp/releases) · [Privacy](#privacy-and-permissions)
 
 [![A retro computer introducing the Multica adapter for T3 Code](https://raw.githubusercontent.com/malcohelper/multica-acp/main/overview.png)](https://malcohelper.github.io/multica-acp/)
 

@@ -1,0 +1,67 @@
+export const FEATURES = [
+  {
+    id: "stream",
+    index: "01",
+    tab: "Streaming",
+    eyebrow: "REAL-TIME TRANSPORT",
+    title: "Live replies, automatic fallback.",
+    summary:
+      "Connects over Multica WebSocket to stream sequenced chunks as they arrive and wake immediately on completion. If the socket drops, polling takes over without losing the reply.",
+    note: "ws:// / wss:// · First-message PAT auth",
+    detailHref: "#detail-stream",
+    accent: "#ff8557",
+    chip: "stream ws",
+  },
+  {
+    id: "context",
+    index: "02",
+    tab: "Context",
+    eyebrow: "LOCAL-FIRST PINNING",
+    title: "Keep context on your machine.",
+    summary:
+      "Pin workspace paths in local SQLite across restarts. Nothing leaves your computer until you run mc: file and approve the permission prompt.",
+    note: "Up to 8 files · 64 KiB each · 192 KiB total",
+    detailHref: "#detail-context",
+    accent: "#b5e3ac",
+    chip: "context 2 files",
+  },
+  {
+    id: "diffs",
+    index: "03",
+    tab: "Diffs",
+    eyebrow: "ATOMIC MULTI-FILE EDITS",
+    title: "Review every line before applying.",
+    summary:
+      "Share one or more files, inspect the combined unified diff, and approve edits together. If any target changed after preview, nothing is written.",
+    note: "mc: file → mc: review → mc: apply",
+    detailHref: "#detail-diffs",
+    accent: "#ffd27d",
+    chip: "2 files ready",
+  },
+  {
+    id: "tracking",
+    index: "04",
+    tab: "Tracking",
+    eyebrow: "SEPARATE BY DESIGN",
+    title: "Private chat stays separate from issues.",
+    summary:
+      "Linking stores a local reference only. Shared issue comments happen strictly through mc: post after approval, while mc: runs and mc: usage surface reported tokens.",
+    note: "mc: link · mc: post · mc: runs · mc: usage",
+    detailHref: "#detail-tracking",
+    accent: "#8cc8ff",
+    chip: "DEV-42 linked",
+  },
+  {
+    id: "resume",
+    index: "05",
+    tab: "Sessions",
+    eyebrow: "PERSISTENT THREADS",
+    title: "Pick up right where you stopped.",
+    summary:
+      "Each thread maps to a remote chat session in local SQLite, scoped by server, workspace, agent and directory so restarts never cross wires.",
+    note: "session/load replay · session/resume reconnect",
+    detailHref: "#detail-resume",
+    accent: "#d5b5ff",
+    chip: "session ready",
+  },
+];

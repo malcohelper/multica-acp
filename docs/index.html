@@ -6,7 +6,7 @@
     <title>multica-acp — Your Multica agent, inside T3 Code</title>
     <meta
       name="description"
-      content="Chat with existing Multica agents from T3 Code. Share a file, review a patch and track issue runs over ACP."
+      content="Chat with existing Multica agents from T3 Code. Stream replies over WebSocket, pin local context, review multi-file diffs and track issue runs over ACP."
     />
     <link rel="canonical" href="https://malcohelper.github.io/multica-acp/" />
     <meta name="theme-color" content="#f7f4eb" />
@@ -18,7 +18,7 @@
     />
     <meta
       property="og:description"
-      content="Chat with existing Multica agents from T3 Code. Share a file, review a patch and track issue runs over ACP."
+      content="Chat with existing Multica agents from T3 Code. Stream replies over WebSocket, pin local context, review multi-file diffs and track issue runs over ACP."
     />
     <meta
       property="og:image"
@@ -33,15 +33,16 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./mark.svg" />
-    <script type="module" crossorigin src="/multica-acp/assets/index-D6cCRfeM.js"></script>
-    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-BY_F7xy_.css">
+    <script type="module" crossorigin src="/multica-acp/assets/index-D1gWZXCG.js"></script>
+    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-DOO5HoLm.css">
   </head>
   <body>
     <header>
       <nav>
         <a class="brand" href="#"
           ><img src="./mark.svg" width="32" height="32" alt="" />multica-acp</a
-        ><a href="#demo">Demo</a><a href="#setup">Setup</a
+        ><a href="#features">Features</a><a href="#details">Details</a
+        ><a href="#setup">Setup</a
         ><a href="https://github.com/malcohelper/multica-acp">GitHub ↗</a>
       </nav>
     </header>
@@ -53,12 +54,13 @@
           </div>
           <h1>Your agent.<br /><em>Your editor.</em></h1>
           <p>
-            Bring your Multica agent into T3 Code. Share a file, review the diff
-            and follow issue runs without leaving your thread.
+            Bring your Multica agent into T3 Code. Stream replies over
+            WebSocket, pin local context and apply reviewed multi-file edits
+            without leaving your thread.
           </p>
           <div class="actions">
             <a class="btn" href="#setup">Get started <span>↓</span></a
-            ><a href="#demo">See it in action <span>↘</span></a>
+            ><a href="#features">Explore features <span>↘</span></a>
           </div>
         </div>
         <figure>
@@ -72,81 +74,373 @@
           <figcaption>FIG. 01 &nbsp; / &nbsp; THE LOCAL ADAPTER</figcaption>
         </figure>
       </section>
-      <section id="demo">
-        <div class="wrap">
-          <div class="label"><i></i> THE WORKFLOW</div>
-          <h2>Files, reviewed clearly.</h2>
-          <p>
-            Pin local context or choose files to share. Inspect the proposed
-            changes before applying them.
-          </p>
-          <div id="film"></div>
-          <small
-            >Illustrative demo · No live connection or credentials
-            required.</small
+
+      <section id="features">
+        <div class="wrap wide">
+          <div class="section-head">
+            <div class="label"><i></i> INTERACTIVE OVERVIEW</div>
+            <h2>Built for daily coding.</h2>
+            <p>
+              Five focused capabilities powered by live 3D hardware scenes and
+              programmable motion diagrams. Pick a chapter to explore how the
+              adapter works.
+            </p>
+          </div>
+          <div id="features-root"></div>
+          <small class="stage-footnote"
+            >Illustrative diagrams rendered live with Three.js, Remotion and
+            Motion · No credentials or network call required.</small
           >
         </div>
       </section>
-      <section id="setup" class="wrap">
-        <div class="label"><i></i> QUICK START</div>
-        <h2>Ready when you are.</h2>
-        <p>
-          Use Node.js 22.13+ and a Multica CLI account with permission to chat
-          with an agent.
-        </p>
-        <article>
-          <b>01</b>
-          <div>
-            <h3>Install the adapter.</h3>
-            <div class="shell">
-              <code>npm install -g multica-acp</code><button>Copy</button>
-            </div>
-          </div>
-        </article>
-        <article>
-          <b>02</b>
-          <div>
-            <h3>Choose your agent.</h3>
-            <div class="shell">
-              <code>multica-acp setup</code><button>Copy</button>
-            </div>
-          </div>
-        </article>
-        <article>
-          <b>03</b>
-          <div>
-            <h3>Connect T3 Code.</h3>
-            <p>
-              In Settings → Providers, choose Add provider → Set up manually →
-              Run a local command.
-            </p>
-            <div class="shell">
-              <code>multica-acp</code><button>Copy</button>
-            </div>
-            <p>
-              Use <code>serve</code> as a separate argument. Open a new thread
-              and send <code>mc: status</code>.
-            </p>
-          </div>
-        </article>
-        <details>
-          <summary>What leaves my machine?</summary>
+
+      <section id="details" class="wrap wide">
+        <div class="section-head">
+          <div class="label"><i></i> FEATURE DETAILS</div>
+          <h2>Every boundary, spelled out.</h2>
           <p>
-            Prompts and text supplied by your editor go to Multica. The file
-            command asks the client for permission to send one text file up to
-            64 KiB. Use supervised mode for manual approvals. Session mappings
-            stay local.
+            How each capability behaves on your machine, what crosses the
+            network, and which safeguards apply before anything changes.
           </p>
+        </div>
+
+        <div class="details-list">
+          <article id="detail-stream" class="detail-card">
+            <div class="detail-meta">
+              <b>01</b>
+              <span class="detail-tag">TRANSPORT</span>
+            </div>
+            <div class="detail-body">
+              <h3>WebSocket streaming with polling fallback</h3>
+              <p>
+                Before sending a prompt, the adapter opens a connection to
+                Multica&apos;s <code>/ws</code> endpoint, authenticates with a
+                first-message PAT frame, and subscribes to the active
+                <code>task</code> scope after <code>auth_ack</code>. Sequenced
+                text chunks arrive in order through <code>emitChain</code> and
+                completion signals wake the wait loop immediately.
+              </p>
+              <dl class="spec-grid">
+                <div>
+                  <dt>Auth</dt>
+                  <dd>First-message PAT (<code>wss://</code> required)</dd>
+                </div>
+                <div>
+                  <dt>Fallback</dt>
+                  <dd>Automatic 1s → 5s polling when WS is offline</dd>
+                </div>
+                <div>
+                  <dt>Reconcile</dt>
+                  <dd>Always verified against final message history</dd>
+                </div>
+                <div>
+                  <dt>Visibility</dt>
+                  <dd>
+                    <code>mc: status</code> reports <code>ws</code> or
+                    <code>poll</code>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </article>
+
+          <article id="detail-context" class="detail-card">
+            <div class="detail-meta">
+              <b>02</b>
+              <span class="detail-tag">LOCAL CONTEXT</span>
+            </div>
+            <div class="detail-body">
+              <h3>Pin local files without auto-uploading</h3>
+              <p>
+                Store your working file list inside local SQLite
+                (<code>context_files</code>) so it stays intact across editor
+                restarts. Pinning validates paths on disk and never sends file
+                contents until you explicitly run <code>mc: file</code> and
+                approve the permission prompt.
+              </p>
+              <div class="mini-code">
+                <code>mc: context add src/app.ts src/util.ts</code>
+                <code>mc: context</code>
+                <code>mc: file</code>
+              </div>
+              <dl class="spec-grid">
+                <div>
+                  <dt>Per share</dt>
+                  <dd>Up to 8 files · 192 KiB combined</dd>
+                </div>
+                <div>
+                  <dt>Per file</dt>
+                  <dd>UTF-8 text up to 64 KiB</dd>
+                </div>
+                <div>
+                  <dt>Paths</dt>
+                  <dd>Relative paths; quote spaces</dd>
+                </div>
+                <div>
+                  <dt>Blocked</dt>
+                  <dd>Hidden files, symlinks, hardlinks, key files</dd>
+                </div>
+              </dl>
+            </div>
+          </article>
+
+          <article id="detail-diffs" class="detail-card">
+            <div class="detail-meta">
+              <b>03</b>
+              <span class="detail-tag">CODE EDITS</span>
+            </div>
+            <div class="detail-body">
+              <h3>Multi-file unified diff review &amp; atomic apply</h3>
+              <p>
+                When the agent responds with fenced unified diff blocks, the
+                adapter validates that every hunk targets only files you shared
+                — blocking renames, creations, deletions and duplicate targets.
+                <code>mc: review</code> previews the combined diff. Before
+                writing anything, <code>mc: apply</code> checks every target
+                against its original snapshot and aborts cleanly if even one
+                file changed.
+              </p>
+              <div class="mini-code">
+                <code>mc: file src/total.ts src/format.ts</code>
+                <code>mc: review</code>
+                <code>mc: apply</code>
+              </div>
+              <dl class="spec-grid">
+                <div>
+                  <dt>Pre-check</dt>
+                  <dd>Path, body and mode checked for all targets first</dd>
+                </div>
+                <div>
+                  <dt>Write mode</dt>
+                  <dd>Staged temp files (0600), chmod, atomic rename</dd>
+                </div>
+                <div>
+                  <dt>Failure</dt>
+                  <dd>Best-effort rollback if a later rename fails</dd>
+                </div>
+                <div>
+                  <dt>Expiry</dt>
+                  <dd>Cleared on next chat send or provider restart</dd>
+                </div>
+              </dl>
+            </div>
+          </article>
+
+          <article id="detail-tracking" class="detail-card">
+            <div class="detail-meta">
+              <b>04</b>
+              <span class="detail-tag">GOVERNANCE</span>
+            </div>
+            <div class="detail-body">
+              <h3>Private chat stays separate from shared issues</h3>
+              <p>
+                Use <code>mc: link DEV-42</code> to associate a thread with an
+                existing issue locally. Linking does not publish anything. Only
+                <code>mc: post</code> requests approval to add a shared comment
+                mentioning the agent — keeping drafting private and task
+                tracking explicit.
+              </p>
+              <div class="compare-grid">
+                <div class="compare-box">
+                  <h4>Private Chat</h4>
+                  <ul>
+                    <li>Direct conversation with your agent</li>
+                    <li>Token usage shown via <code>mc: usage</code></li>
+                    <li>Excluded from project-filtered analytics</li>
+                  </ul>
+                </div>
+                <div class="compare-box is-accent">
+                  <h4>Shared Issue</h4>
+                  <ul>
+                    <li>
+                      Triggered strictly by approved <code>mc: post</code>
+                    </li>
+                    <li>Visible to readers of the issue</li>
+                    <li>Runs &amp; totals via <code>mc: runs</code></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article id="detail-resume" class="detail-card">
+            <div class="detail-meta">
+              <b>05</b>
+              <span class="detail-tag">PERSISTENCE</span>
+            </div>
+            <div class="detail-body">
+              <h3>Scoped session mapping &amp; opt-in local cache</h3>
+              <p>
+                Every ACP session maps to a remote chat session in
+                <code>~/.multica-acp/sessions.sqlite</code>, keyed by server,
+                workspace, agent and working directory. Closing and reopening T3
+                reconnects cleanly without mixing repositories or agents.
+              </p>
+              <dl class="spec-grid">
+                <div>
+                  <dt>load</dt>
+                  <dd>Reconnects and replays remote history</dd>
+                </div>
+                <div>
+                  <dt>resume</dt>
+                  <dd>Reconnects without replaying past messages</dd>
+                </div>
+                <div>
+                  <dt>Transcript</dt>
+                  <dd>Cached only when <code>MULTICA_ACP_CACHE=1</code></dd>
+                </div>
+                <div>
+                  <dt>Cleanup</dt>
+                  <dd>
+                    Remove <code>~/.multica-acp</code> to clear all local state
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </article>
+        </div>
+
+        <details class="cmd-ref">
+          <summary>Full command reference (mc: / /mc)</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Command</th>
+                  <th>Behavior</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>mc: status</code></td>
+                  <td>
+                    Runtime availability, stream mode, pinned context count,
+                    linked issue and last run ID
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>mc: usage</code></td>
+                  <td>Input, output and cache tokens for the last chat run</td>
+                </tr>
+                <tr>
+                  <td><code>mc: context [list]</code></td>
+                  <td>
+                    List pinned local files with byte sizes and availability
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>mc: context add PATH...</code></td>
+                  <td>Validate and pin workspace paths locally (no upload)</td>
+                </tr>
+                <tr>
+                  <td><code>mc: context rm PATH...</code></td>
+                  <td>Remove one or more pinned paths</td>
+                </tr>
+                <tr>
+                  <td><code>mc: context clear</code></td>
+                  <td>Clear all pinned context paths for this session</td>
+                </tr>
+                <tr>
+                  <td><code>mc: file [PATH...]</code></td>
+                  <td>
+                    Ask approval and share explicit paths or pinned context
+                    files
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>mc: review</code></td>
+                  <td>Preview the combined unified diff for pending edits</td>
+                </tr>
+                <tr>
+                  <td><code>mc: apply</code></td>
+                  <td>Ask approval and apply pending edits atomically</td>
+                </tr>
+                <tr>
+                  <td><code>mc: link KEY</code></td>
+                  <td>Save a local link to an issue key or UUID</td>
+                </tr>
+                <tr>
+                  <td><code>mc: post TASK</code></td>
+                  <td>
+                    Ask approval to post a shared comment mentioning the agent
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>mc: runs</code></td>
+                  <td>Show issue status, up to ten runs and token totals</td>
+                </tr>
+                <tr>
+                  <td><code>mc: unlink</code></td>
+                  <td>Clear the local issue association</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </details>
-        <details>
-          <summary>How does issue tracking work?</summary>
+      </section>
+
+      <section id="setup">
+        <div class="wrap">
+          <div class="label"><i></i> QUICK START</div>
+          <h2>Ready when you are.</h2>
           <p>
-            Use <code>mc: link DEV-42</code> to save a local association. Only
-            <code>mc: post</code> posts a shared issue comment. Check
-            <code>mc: runs</code> for activity and token totals. Private chat
-            stays separate.
+            Use Node.js 22.13+ and a Multica CLI account with permission to chat
+            with an agent.
           </p>
-        </details>
+          <article class="step-row">
+            <b>01</b>
+            <div>
+              <h3>Install the adapter.</h3>
+              <div class="shell">
+                <code>npm install -g multica-acp</code><button>Copy</button>
+              </div>
+            </div>
+          </article>
+          <article class="step-row">
+            <b>02</b>
+            <div>
+              <h3>Choose your agent.</h3>
+              <div class="shell">
+                <code>multica-acp setup</code><button>Copy</button>
+              </div>
+            </div>
+          </article>
+          <article class="step-row">
+            <b>03</b>
+            <div>
+              <h3>Connect T3 Code.</h3>
+              <p>
+                In Settings → Providers, choose Add provider → Set up manually →
+                Run a local command.
+              </p>
+              <div class="shell">
+                <code>multica-acp</code><button>Copy</button>
+              </div>
+              <p>
+                Use <code>serve</code> as a separate argument. Open a new thread
+                and send <code>mc: status</code>.
+              </p>
+            </div>
+          </article>
+          <details>
+            <summary>What leaves my machine?</summary>
+            <p>
+              Prompts and text supplied by your editor go to Multica. The file
+              command asks the client for permission to send up to 8 UTF-8 files
+              (64 KiB each, 192 KiB combined). Use supervised mode for manual
+              approvals. Session mappings and pinned file paths stay local.
+            </p>
+          </details>
+          <details>
+            <summary>How does issue tracking work?</summary>
+            <p>
+              Use <code>mc: link DEV-42</code> to save a local association. Only
+              <code>mc: post</code> posts a shared issue comment. Check
+              <code>mc: runs</code> for activity and token totals. Private chat
+              stays separate.
+            </p>
+          </details>
+        </div>
       </section>
     </main>
     <footer>
