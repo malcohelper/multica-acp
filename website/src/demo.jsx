@@ -83,6 +83,7 @@ createRoot(document.querySelector("#film")).render(
     initialFrame={44}
     initialVolume={0}
     showVolumeControls={false}
+    acknowledgeRemotionLicense
     style={{ width: "100%", height: "100%" }}
   />,
 );

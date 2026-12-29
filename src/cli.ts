@@ -8,10 +8,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline/promises";
 import {
   snapshot,
-  preview,
-  commitPatch,
+  snapshots,
+  parsePaths,
+  previewMany,
+  commitPatches,
   fail,
   type Snapshot,
+  type PatchSet,
 } from "./workspace.js";
 import { z } from "zod";
 import {
@@ -23,11 +26,16 @@ import {
   home,
   type Message,
 } from "./api.js";
+import { RealtimeClient } from "./realtime.js";
+
+const VERSION = "0.6.0";
+const HELP_COMMANDS =
+  "/mc status · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
   if (command === "--version") {
-    console.log("0.5.0");
+    console.log(VERSION);
     return;
   }
   if (["--help", "-h", "help"].includes(command)) {
@@ -109,13 +117,25 @@ async function main() {
   db.exec(
     "CREATE TABLE IF NOT EXISTS tracking(session TEXT PRIMARY KEY, issue TEXT, task TEXT)",
   );
-
-  const patches = new Map<string, ReturnType<typeof preview>>();
-  const loaded = new Map<string, string>();
-  const active = new Map<string, AbortController>();
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS context_files(session TEXT, path TEXT, PRIMARY KEY(session, path))",
+  );
   db.exec(
     "CREATE TABLE IF NOT EXISTS transcript (session TEXT, id TEXT, role TEXT, content TEXT, PRIMARY KEY(session,id))",
   );
+
+  const patches = new Map<string, PatchSet>();
+  const loaded = new Map<string, string>();
+  const active = new Map<string, AbortController>();
+  const realtime = new RealtimeClient(api.c);
+
+  function pinnedPaths(sessionId: string): string[] {
+    return (
+      db
+        .prepare("SELECT path FROM context_files WHERE session=? ORDER BY path")
+        .all(sessionId) as Array<{ path: string }>
+    ).map((r) => r.path);
+  }
   function cache(session: string, history: Message[]) {
     if (process.env.MULTICA_ACP_CACHE !== "1") return;
     const put = db.prepare("INSERT OR REPLACE INTO transcript VALUES(?,?,?,?)");
@@ -228,8 +248,21 @@ async function main() {
         const allow = async (
           title: string,
           detail: string,
-          edit?: ReturnType<typeof preview>,
+          patchSet?: PatchSet,
         ) => {
+          const toolContent: acp.ToolCallContent[] = patchSet
+            ? patchSet.edits.map((edit) => ({
+                type: "diff",
+                path: edit.file.path,
+                oldText: edit.file.body,
+                newText: edit.next,
+              }))
+            : [
+                {
+                  type: "content",
+                  content: { type: "text", text: detail },
+                },
+              ];
           const result = await conn.client.request(
             "session/request_permission",
             {
@@ -237,22 +270,8 @@ async function main() {
               toolCall: {
                 toolCallId: randomUUID(),
                 title,
-                kind: edit ? "edit" : "other",
-                content: edit
-                  ? [
-                      {
-                        type: "diff",
-                        path: edit.file.path,
-                        oldText: edit.file.body,
-                        newText: edit.next,
-                      },
-                    ]
-                  : [
-                      {
-                        type: "content",
-                        content: { type: "text", text: detail },
-                      },
-                    ],
+                kind: patchSet ? "edit" : "other",
+                content: toolContent,
               },
               options: [
                 { kind: "allow_once", optionId: "yes", name: "Allow once" },
@@ -277,7 +296,7 @@ async function main() {
         const cwd = String(
           db.prepare("SELECT cwd FROM sessions WHERE id=?").get(sessionId)!.cwd,
         );
-        let file: Snapshot | undefined;
+        let sharedFiles: Snapshot[] = [];
         content = content.replace(/^mc:(?=\s|$)/, "/mc");
         if (/^\/mc(?:\s|$)/.test(content)) {
           if (prompt.length !== 1 || prompt[0].type !== "text")
@@ -285,17 +304,22 @@ async function main() {
           const [line, ...lines] = content.trim().split("\n");
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
-          if (cmd === "status")
+          if (cmd === "status") {
+            const pinned = pinnedPaths(sessionId);
+            const streamMode =
+              realtime.status() === "connected" ? "ws" : "poll";
             return done(
-              agent.name +
-                " · " +
-                ((await api.agents()).find((a) => a.id === agent.id)
-                  ?.runtime_availability ?? "unknown") +
-                " · issue " +
-                (state.issue ?? "none") +
-                " · last chat run " +
-                (state.task ?? "none"),
+              [
+                agent.name,
+                (await api.agents()).find((a) => a.id === agent.id)
+                  ?.runtime_availability ?? "unknown",
+                "stream " + streamMode,
+                "context " + pinned.length + " files",
+                "issue " + (state.issue ?? "none"),
+                "last chat run " + (state.task ?? "none"),
+              ].join(" · "),
             );
+          }
           if (cmd === "usage")
             return done(
               state.task
@@ -303,6 +327,72 @@ async function main() {
                     "No reported usage"
                 : "No chat run",
             );
+          if (cmd === "context") {
+            const parts = arg.trim().split(/\s+/).filter(Boolean);
+            const sub = parts[0];
+            if (!sub || sub === "list") {
+              const pinned = pinnedPaths(sessionId);
+              if (!pinned.length)
+                return done(
+                  "No pinned context files. Use /mc context add PATH [PATH...]",
+                );
+              const rows = pinned.map((p) => {
+                try {
+                  const s = snapshot(cwd, p);
+                  return `${p} · ${s.bytes} B`;
+                } catch {
+                  return `${p} · unavailable`;
+                }
+              });
+              return done(
+                rows.join("\n") +
+                  "\n\nPinned files stay local until you run /mc file.",
+              );
+            }
+            if (sub === "clear") {
+              db.prepare("DELETE FROM context_files WHERE session=?").run(
+                sessionId,
+              );
+              return done("Cleared pinned context files.");
+            }
+            if (sub === "add" || sub === "rm") {
+              const rest = arg.trim().slice(sub.length).trim();
+              const targets = parsePaths(rest);
+              if (!targets.length)
+                fail(`Usage: /mc context ${sub} PATH [PATH...]`);
+              if (sub === "rm") {
+                const del = db.prepare(
+                  "DELETE FROM context_files WHERE session=? AND path=?",
+                );
+                for (const p of targets) del.run(sessionId, p);
+                const left = pinnedPaths(sessionId);
+                return done(
+                  "Context files: " + (left.length ? left.join(", ") : "none"),
+                );
+              }
+              const merged = [
+                ...new Set([...pinnedPaths(sessionId), ...targets]),
+              ];
+              let checked: Snapshot[];
+              try {
+                checked = snapshots(cwd, merged);
+              } catch (e) {
+                if (e instanceof acp.RequestError) throw e;
+                fail("Select existing UTF-8 files in the workspace");
+              }
+              const put = db.prepare(
+                "INSERT OR IGNORE INTO context_files(session, path) VALUES(?,?)",
+              );
+              for (const f of checked) put.run(sessionId, f.name);
+              const total = checked.reduce((sum, f) => sum + f.bytes, 0);
+              return done(
+                `Pinned ${checked.length} file(s) (${total} B): ${checked.map((f) => f.name).join(", ")}.\nRun /mc file to share with approval.`,
+              );
+            }
+            fail(
+              "Usage: /mc context [list | add PATH... | rm PATH... | clear]",
+            );
+          }
           if (cmd === "link") {
             const item = await issue(api, arg, signal);
             db.prepare("UPDATE tracking SET issue=? WHERE session=?").run(
@@ -349,37 +439,57 @@ async function main() {
             );
           }
           if (cmd === "review" || cmd === "apply") {
-            const patch = patches.get(sessionId);
-            if (!patch) fail("No pending patch from /mc file");
-            if (cmd === "review") return done("```diff\n" + patch.diff + "```");
-            await allow("Apply " + patch.file.name, patch.diff, patch);
-            commitPatch(patch);
+            const patchSet = patches.get(sessionId);
+            if (!patchSet) fail("No pending patch from /mc file");
+            if (cmd === "review")
+              return done("```diff\n" + patchSet.diff + "```");
+            const names = patchSet.edits.map((e) => e.file.name).join(", ");
+            await allow("Apply " + names, patchSet.diff, patchSet);
+            commitPatches(patchSet);
             patches.delete(sessionId);
-            return done("Applied " + patch.file.name);
+            return done("Applied " + names);
           }
-          if (cmd !== "file")
-            return done(
-              "/mc status · /mc usage · /mc file PATH (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink",
-            );
+          if (cmd !== "file") return done(HELP_COMMANDS);
+          const targets = arg.trim() ? parsePaths(arg) : pinnedPaths(sessionId);
+          if (!targets.length)
+            fail("Specify file path(s) or pin files with /mc context add PATH");
           try {
-            file = snapshot(cwd, arg);
+            sharedFiles = snapshots(cwd, targets);
           } catch (e) {
             if (e instanceof acp.RequestError) throw e;
-            fail("Select an existing UTF-8 file in the workspace");
+            fail("Select existing UTF-8 files in the workspace");
           }
-          await allow("Share " + arg + " with " + agent.name, file.body);
+          const detail = sharedFiles
+            .map((f) => `=== ${f.name} (${f.bytes} B) ===\n${f.body}`)
+            .join("\n\n");
+          const label =
+            sharedFiles.length === 1
+              ? sharedFiles[0].name
+              : `${sharedFiles.length} files (${sharedFiles.map((f) => f.name).join(", ")})`;
+          await allow("Share " + label + " with " + agent.name, detail);
+          const fileRules =
+            sharedFiles.length === 1
+              ? "For edits return one fenced diff with unified headers --- a/" +
+                sharedFiles[0].name +
+                " and +++ b/" +
+                sharedFiles[0].name +
+                "."
+              : "For edits return fenced unified diff block(s) with exact headers --- a/<path> and +++ b/<path> matching only the shared files: " +
+                sharedFiles.map((f) => f.name).join(", ") +
+                ".";
           content = [
-            lines.join("\n") || "Review this file.",
-            "For edits return one fenced diff with unified headers --- a/" +
-              arg +
-              " and +++ b/" +
-              arg +
-              ".",
-            arg,
-            file.body,
-          ].join("\n");
+            lines.join("\n") ||
+              (sharedFiles.length === 1
+                ? "Review this file."
+                : "Review these files."),
+            fileRules,
+            detail,
+          ].join("\n\n");
         }
         patches.delete(sessionId);
+        // Connect WS before sending so fast runs do not miss early events.
+        // Failures fall back silently to polling.
+        await realtime.ensureConnected(1500);
         const sent = await api.send(remote, content, signal);
         db.prepare("UPDATE tracking SET task=? WHERE session=?").run(
           sent.task_id,
@@ -387,99 +497,181 @@ async function main() {
         );
         let seq = -1,
           live = "",
-          streamOK = true;
+          streamOK = true,
+          pendingWake = false,
+          emitChain = Promise.resolve(),
+          wakeNow: (() => void) | undefined;
 
-        let idle = 0,
-          reported = false;
-        for (let i = 0; ; i++) {
-          await sleep(Math.min(1000 + i * 500, 5000), undefined, { signal });
-          const pending = await api.pending(remote, signal);
-          if (
-            pending.task_id === sent.task_id ||
-            pending.queued_tasks?.some((t) => t.task_id === sent.task_id)
-          ) {
+        const notifyWake = () => {
+          pendingWake = true;
+          const fn = wakeNow;
+          wakeNow = undefined;
+          fn?.();
+        };
+        const unwatch = realtime.watch(sent.task_id, {
+          sessionId: remote,
+          onText(chunkSeq, text) {
+            if (chunkSeq <= seq) return;
+            seq = chunkSeq;
+            live += text;
+            emitChain = emitChain.then(() => say(text)).catch(() => {});
+          },
+          onSignal() {
+            notifyWake();
+          },
+        });
+        const waitOrWake = async (ms: number) => {
+          if (signal.aborted) signal.throwIfAborted();
+          if (pendingWake) {
+            pendingWake = false;
+            return;
+          }
+          await new Promise<void>((resolve, reject) => {
+            const onAbort = () => {
+              cleanup();
+              reject(signal.reason);
+            };
+            const timer = setTimeout(() => {
+              cleanup();
+              resolve();
+            }, ms);
+            const cleanup = () => {
+              clearTimeout(timer);
+              signal.removeEventListener("abort", onAbort);
+              if (wakeNow === doneWait) wakeNow = undefined;
+            };
+            const doneWait = () => {
+              pendingWake = false;
+              cleanup();
+              resolve();
+            };
+            wakeNow = doneWait;
+            signal.addEventListener("abort", onAbort, { once: true });
+          });
+        };
+
+        try {
+          let idle = 0,
+            reported = false;
+          for (let i = 0; ; i++) {
+            const wsConnected = realtime.status() === "connected";
+            const delay = wsConnected ? 10_000 : Math.min(1000 + i * 500, 5000);
+            if (i > 0 || !wsConnected) {
+              await waitOrWake(delay);
+            } else {
+              // On WS, give the task a quick beat to either push events or settle.
+              await waitOrWake(150);
+            }
+            const pending = await api.pending(remote, signal);
             if (
-              streamOK &&
-              pending.task_id === sent.task_id &&
-              pending.status !== "queued"
+              pending.task_id === sent.task_id ||
+              pending.queued_tasks?.some((t) => t.task_id === sent.task_id)
             ) {
-              const events = await chunks(api, sent.task_id, seq, signal).catch(
-                () => {
+              if (
+                !wsConnected &&
+                streamOK &&
+                pending.task_id === sent.task_id &&
+                pending.status !== "queued"
+              ) {
+                const events = await chunks(
+                  api,
+                  sent.task_id,
+                  seq,
+                  signal,
+                ).catch(() => {
                   streamOK = false;
                   return [];
-                },
-              );
-              for (const ev of events) {
-                if (ev.seq <= seq) continue;
-                seq = ev.seq;
-                if (ev.type === "text" && ev.content) {
-                  live += ev.content;
-                  await say(ev.content);
+                });
+                for (const ev of events) {
+                  if (ev.seq <= seq) continue;
+                  seq = ev.seq;
+                  if (ev.type === "text" && ev.content) {
+                    live += ev.content;
+                    emitChain = emitChain
+                      .then(() => say(ev.content!))
+                      .catch(() => {});
+                  }
                 }
               }
+              if (!reported && i >= 2 && pending.status === "queued") {
+                reported = true;
+                emitChain = emitChain
+                  .then(() =>
+                    conn.client.notify("session/update", {
+                      sessionId,
+                      update: {
+                        sessionUpdate: "agent_message_chunk",
+                        content: {
+                          type: "text",
+                          text: "[Multica] Queued. Check runtime availability in Multica. Stopping locally will not cancel the remote run.\n\n",
+                        },
+                      },
+                    }),
+                  )
+                  .catch(() => {});
+              }
+              continue;
             }
-            if (!reported && i >= 2 && pending.status === "queued") {
-              reported = true;
-              await conn.client.notify("session/update", {
-                sessionId,
-                update: {
-                  sessionUpdate: "agent_message_chunk",
-                  content: {
-                    type: "text",
-                    text: "[Multica] Queued. Check runtime availability in Multica. Stopping locally will not cancel the remote run.\n\n",
-                  },
-                },
-              });
-            }
-            continue;
-          }
-          const history = await api.history(remote, signal);
-          cache(sessionId, history);
-          const replies = history.filter(
-            (m) => m.role === "assistant" && m.task_id === sent.task_id,
-          );
-          if (!replies.length) {
-            if (++idle < 4) continue;
-            throw new acp.RequestError(
-              -32000,
-              "No matching reply. Check this chat in Multica before retrying.",
+            await emitChain;
+            const history = await api.history(remote, signal);
+            cache(sessionId, history);
+            const replies = history.filter(
+              (m) => m.role === "assistant" && m.task_id === sent.task_id,
             );
-          }
-          for (const m of replies) {
-            if (m.failure_reason)
+            if (!replies.length) {
+              if (++idle < 4) {
+                await sleep(1000, undefined, { signal });
+                continue;
+              }
               throw new acp.RequestError(
                 -32000,
-                "Remote task failed. Check Multica.",
+                "No matching reply. Check this chat in Multica before retrying.",
               );
-          }
-          const answer = replies.map((m) => m.content).join("\n\n");
-          if (!live && streamOK) {
-            const events = await chunks(api, sent.task_id, seq, signal).catch(
-              () => [],
-            );
-            const texts = events
-              .filter((e) => e.type === "text" && e.content)
-              .map((e) => e.content!);
-            if (texts.join("") === answer)
-              for (const text of texts) {
-                await say(text);
-                live += text;
-              }
-          }
-          if (answer.startsWith(live)) await say(answer.slice(live.length));
-          else if (!live.endsWith(answer)) await say("\n\n" + answer);
-          if (file && answer.match(/^```(?:diff|patch)/m)) {
-            try {
-              patches.set(sessionId, preview(file, answer));
-              await say("\n\nUse /mc review or /mc apply.");
-            } catch {
-              await say("\n\nNo clean single-file patch available.");
             }
-          }
-          const tokens = await usage(api, sent.task_id, signal).catch(() => "");
-          if (tokens) await say("\n\n" + tokens);
+            for (const m of replies) {
+              if (m.failure_reason)
+                throw new acp.RequestError(
+                  -32000,
+                  "Remote task failed. Check Multica.",
+                );
+            }
+            const answer = replies.map((m) => m.content).join("\n\n");
+            if (!live && streamOK) {
+              const events = await chunks(api, sent.task_id, seq, signal).catch(
+                () => [],
+              );
+              const texts = events
+                .filter((e) => e.type === "text" && e.content)
+                .map((e) => e.content!);
+              if (texts.join("") === answer)
+                for (const text of texts) {
+                  await say(text);
+                  live += text;
+                }
+            }
+            if (answer.startsWith(live)) await say(answer.slice(live.length));
+            else if (!live.endsWith(answer)) await say("\n\n" + answer);
+            if (sharedFiles.length && answer.match(/^```(?:diff|patch)/m)) {
+              try {
+                const patchSet = previewMany(sharedFiles, answer);
+                patches.set(sessionId, patchSet);
+                await say(
+                  `\n\nPrepared patch for ${patchSet.edits.length} file(s). Use /mc review or /mc apply.`,
+                );
+              } catch {
+                await say("\n\nNo clean patch available for the shared files.");
+              }
+            }
+            const tokens = await usage(api, sent.task_id, signal).catch(
+              () => "",
+            );
+            if (tokens) await say("\n\n" + tokens);
 
-          return { stopReason: "end_turn" };
+            return { stopReason: "end_turn" };
+          }
+        } finally {
+          unwatch();
+          await emitChain;
         }
       } catch (e) {
         if (ctl.signal.aborted) return { stopReason: "cancelled" };
@@ -495,6 +687,7 @@ async function main() {
     });
   const conn = app.connect(stream);
   await conn.closed;
+  realtime.close();
   for (const ctl of active.values()) ctl.abort();
   db.close();
 }

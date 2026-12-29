@@ -29,8 +29,12 @@ test(
     let sends = 0,
       posts = 0,
       polls = 0,
-      editing = false;
+      replyMode = "chat";
     const server = createServer(async (req, res) => {
+      if (req.url?.startsWith("/ws?")) {
+        res.statusCode = 404;
+        return res.end();
+      }
       assert.equal(req.headers.authorization, "Bearer test-only");
       assert.equal(req.headers["x-workspace-id"], "workspace");
       const reply = (x) => res.end(JSON.stringify(x));
@@ -88,8 +92,13 @@ test(
       assert.equal(req.url, "/api/chat/sessions/chat/messages");
       if (req.method === "POST") {
         sends++;
-        editing = JSON.parse(body).content.includes("original");
-        if (JSON.parse(body).content === "deny") {
+        const sentText = JSON.parse(body).content;
+        replyMode = sentText.includes("=== a.txt")
+          ? "multi"
+          : sentText.includes("original")
+            ? "single"
+            : "chat";
+        if (sentText === "deny") {
           res.statusCode = 403;
           return reply({ error: "private server data" });
         }
@@ -106,12 +115,34 @@ test(
         {
           id: "new",
           role: "assistant",
-          content: editing
-            ? "```diff\n--- a/example.txt\n+++ b/example.txt\n@@ -1 +1 @@\n-original\n+updated\n```"
-            : "answer",
+          content:
+            replyMode === "multi"
+              ? [
+                  "```diff",
+                  "--- a/a.txt",
+                  "+++ b/a.txt",
+                  "@@ -1 +1 @@",
+                  "-one",
+                  "+ONE",
+                  "```",
+                  "```diff",
+                  "--- a/b.txt",
+                  "+++ b/b.txt",
+                  "@@ -1 +1 @@",
+                  "-two",
+                  "+TWO",
+                  "```",
+                ].join("\n")
+              : replyMode === "single"
+                ? "```diff\n--- a/example.txt\n+++ b/example.txt\n@@ -1 +1 @@\n-original\n+updated\n```"
+                : "answer",
           task_id: "run",
         },
       ]);
+    });
+    server.on("upgrade", (_req, socket) => {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      socket.destroy();
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -224,6 +255,28 @@ test(
     assert.equal(readFileSync(path, "utf8"), "original\n");
     await run("/mc apply", true);
     assert.equal(readFileSync(path, "utf8"), "updated\n");
+
+    const fileA = join(home, "a.txt");
+    const fileB = join(home, "b.txt");
+    writeFileSync(fileA, "one\n");
+    writeFileSync(fileB, "two\n");
+    assert.match(
+      (await run("/mc context add a.txt b.txt")).updates[0],
+      /Pinned 2 file\(s\)/,
+    );
+    assert.match((await run("/mc status")).updates[0], /context 2 files/);
+    assert.match((await run("/mc context")).updates[0], /a\.txt[\s\S]*b\.txt/);
+    await run("/mc file", true);
+    const multiDiff = (await run("/mc review")).updates[0];
+    assert.match(multiDiff, /\+ONE/);
+    assert.match(multiDiff, /\+TWO/);
+    await run("/mc apply", true);
+    assert.equal(readFileSync(fileA, "utf8"), "ONE\n");
+    assert.equal(readFileSync(fileB, "utf8"), "TWO\n");
+    assert.match((await run("/mc context rm b.txt")).updates[0], /a\.txt/);
+    assert.match((await run("/mc context clear")).updates[0], /Cleared/);
+    assert.match((await run("/mc status")).updates[0], /context 0 files/);
+
     const denied = await b.call("session/prompt", prompt("deny"));
     assert.match(denied.error.message, /403/);
     assert.doesNotMatch(JSON.stringify(denied), /private server data/);
@@ -231,6 +284,6 @@ test(
     await new Promise((r) => setTimeout(r, 200));
     b.write("session/cancel", { sessionId });
     assert.equal((await wait).result.stopReason, "cancelled");
-    assert.equal(sends, 4);
+    assert.equal(sends, 5);
   },
 );
