@@ -277,6 +277,14 @@ test(
     assert.match((await run("/mc context clear")).updates[0], /Cleared/);
     assert.match((await run("/mc status")).updates[0], /context 0 files/);
 
+    assert.match(
+      (
+        await run(
+          "<t3_code_instructions>local rules</t3_code_instructions>\n<user_request>\nmc: status\n</user_request>\n<runtime_info>acpRegistry</runtime_info>",
+        )
+      ).updates[0],
+      /context 0 files/,
+    );
     const denied = await b.call("session/prompt", prompt("deny"));
     assert.match(denied.error.message, /403/);
     assert.doesNotMatch(JSON.stringify(denied), /private server data/);

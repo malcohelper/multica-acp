@@ -100,6 +100,7 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 | `MULTICA_ACP_AGENT`                                           | Override the saved agent. An explicit `--agent` takes precedence                                                                              |
 | `MULTICA_ACP_HOME`                                            | Override the data directory, normally `~/.multica-acp`                                                                                        |
 | `MULTICA_ACP_CACHE=1`                                         | Opt in to plaintext transcript snapshots. Enable only where permitted                                                                         |
+| `MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1`                        | Forward T3 Code's outer `<t3_code_instructions>` / `<runtime_info>` / `<pull_request_linking>` wrapper verbatim instead of stripping it       |
 
 Never put credentials in command arguments. Run setup again after switching workspaces. SQLite stores local session mappings, pinned context paths, issue links and last task IDs. Loading replays remote history. Resuming reconnects without replay. Both need server access.
 

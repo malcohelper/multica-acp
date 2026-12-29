@@ -27,8 +27,9 @@ import {
   type Message,
 } from "./api.js";
 import { RealtimeClient } from "./realtime.js";
+import { unwrapClientPrompt } from "./prompt.js";
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const HELP_COMMANDS =
   "/mc status · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
@@ -222,7 +223,7 @@ async function main() {
         throw new acp.RequestError(-32000, "Session missing or busy");
       let content = prompt
         .map((p) => {
-          if (p.type === "text") return p.text;
+          if (p.type === "text") return unwrapClientPrompt(p.text);
           if (p.type === "resource" && "text" in p.resource)
             return p.resource.text;
           throw new acp.RequestError(
