@@ -8,9 +8,9 @@ if (!reduced.matches) {
     inView(
       el,
       () => {
-        animate(el, { opacity: [0.35, 1], y: [18, 0] }, { duration: 0.45 });
+        animate(el, { opacity: [0.82, 1], y: [10, 0] }, { duration: 0.25 });
       },
-      { margin: "0px 0px -80px 0px" },
+      { margin: "0px" },
     );
   }
 }

@@ -210,27 +210,41 @@ figcaption {
   max-width: 910px;
   padding: 104px 0;
 }
+#features .wrap {
+  padding: 28px 0 60px;
+}
 .wrap.wide {
   max-width: 1140px;
 }
 .section-head {
   max-width: 680px;
 }
+#features .section-head {
+  max-width: 860px;
+}
 h2 {
   font-size: clamp(44px, 5.6vw, 76px);
   margin: 22px 0;
+}
+#features h2 {
+  font-size: clamp(34px, 3.8vw, 50px);
+  margin: 8px 0;
+}
+#features .section-head p {
+  font-size: 16px;
+  max-width: 72ch;
 }
 #features p,
 #features small {
   color: var(--muted-dark);
 }
 .showcase-shell {
-  margin-top: 46px;
+  margin-top: 16px;
 }
 .showcase-bar {
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 20px;
+  padding-bottom: 10px;
   border-bottom: 1px solid #ffffff1c;
 }
 .chapter-tabs {
@@ -304,25 +318,25 @@ h2 {
 .feature-stage {
   display: grid;
   grid-template-columns: 47% 53%;
-  gap: 36px;
+  gap: 24px;
   align-items: stretch;
-  margin-top: 32px;
+  margin-top: 16px;
 }
 .stage-visual {
   background: #1b1917;
   border: 1px solid #ffffff16;
   border-radius: 24px;
-  padding: 20px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px;
 }
 .stage-3d {
   width: 100%;
   flex: 1;
-  min-height: 260px;
-  aspect-ratio: 1.2;
+  min-height: 220px;
+  aspect-ratio: 1.3;
   display: grid;
   place-items: center;
 }
@@ -333,7 +347,7 @@ h2 {
 .stage-caption {
   justify-content: space-between;
   gap: 12px;
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid #ffffff14;
   font:
     600 11px/1.4 ui-monospace,
@@ -345,10 +359,11 @@ h2 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px;
 }
 .remotion-frame {
   width: 100%;
+  max-height: 270px;
   aspect-ratio: 640 / 380;
   border-radius: 20px;
   overflow: hidden;
@@ -356,12 +371,12 @@ h2 {
   background: #1c1a18;
 }
 .stage-copy h3 {
-  font-size: clamp(28px, 3vw, 38px);
+  font-size: clamp(24px, 2.4vw, 32px);
   line-height: 1.1;
   letter-spacing: -0.04em;
 }
 .stage-copy p {
-  font-size: 17px;
+  font-size: 16px;
   max-width: 56ch;
 }
 .stage-actions {
