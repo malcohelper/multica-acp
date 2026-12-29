@@ -29,7 +29,7 @@ import {
 import { RealtimeClient } from "./realtime.js";
 import { unwrapClientPrompt } from "./prompt.js";
 
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 const HELP_COMMANDS =
   "/mc status · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
@@ -221,17 +221,19 @@ async function main() {
       const remote = loaded.get(sessionId);
       if (!remote || active.has(sessionId))
         throw new acp.RequestError(-32000, "Session missing or busy");
-      let content = prompt
-        .map((p) => {
-          if (p.type === "text") return unwrapClientPrompt(p.text);
-          if (p.type === "resource" && "text" in p.resource)
-            return p.resource.text;
-          throw new acp.RequestError(
-            -32000,
-            "Only text and embedded text resources are supported",
-          );
-        })
-        .join("\n");
+      let content = unwrapClientPrompt(
+        prompt
+          .map((p) => {
+            if (p.type === "text") return p.text;
+            if (p.type === "resource" && "text" in p.resource)
+              return p.resource.text;
+            throw new acp.RequestError(
+              -32000,
+              "Only text and embedded text resources are supported",
+            );
+          })
+          .join("\n"),
+      );
       if (!content.trim()) throw new acp.RequestError(-32000, "Empty prompt");
       const ctl = new AbortController();
       active.set(sessionId, ctl);

@@ -22,6 +22,42 @@ test("unwraps full T3 Code prompt envelope and keeps only user request", () => {
   assert.equal(unwrapClientPrompt(wrapped), "mc: status");
 });
 
+test("strips trailing runtime_info, pull_request_linking and t3_feedback inside user_request and bare prompts", () => {
+  const inside = [
+    "<t3_code_instructions>rules</t3_code_instructions>",
+    "<user_request>",
+    "Reply with exactly: OK_CHECK.",
+    "<runtime_info>acpRegistry</runtime_info>",
+    "",
+    "<pull_request_linking>",
+    "PR rules.",
+    "</pull_request_linking>",
+    "Use `t3_feedback` only when the user asks you to send T3 feedback.",
+    "</user_request>",
+  ].join("\n");
+  assert.equal(unwrapClientPrompt(inside), "Reply with exactly: OK_CHECK.");
+
+  const bare = [
+    "[T3 Code: the agent sent this message.]",
+    "",
+    "Reply with exactly: OK_CHECK.",
+    "<runtime_info>acpRegistry</runtime_info>",
+    "",
+    "<pull_request_linking>",
+    "PR rules.",
+    "</pull_request_linking>",
+    "Use `t3_feedback` only when the user asks you to send T3 feedback.",
+  ].join("\n");
+  assert.equal(
+    unwrapClientPrompt(bare),
+    "[T3 Code: the agent sent this message.]\n\nReply with exactly: OK_CHECK.",
+  );
+
+  const bareCmd =
+    "mc: status\n<runtime_info>acpRegistry</runtime_info>\n<pull_request_linking>PR</pull_request_linking>\nUse `t3_feedback` only when the user asks you to send T3 feedback.";
+  assert.equal(unwrapClientPrompt(bareCmd), "mc: status");
+});
+
 test("unwraps follow-up runtime_info envelope without t3_code_instructions", () => {
   const wrapped =
     "<user_request>\nFix login bug\n</user_request><runtime_info>acpRegistry</runtime_info>";
@@ -34,6 +70,9 @@ test("leaves ordinary prompts and quoted envelopes untouched", () => {
   const quoted =
     "Why does this appear? <t3_code_instructions>hi</t3_code_instructions><user_request>test</user_request>";
   assert.equal(unwrapClientPrompt(quoted), quoted);
+  const quotedFeedback =
+    "Look at this: `Use `t3_feedback` only when the user asks you to send T3 feedback.`";
+  assert.equal(unwrapClientPrompt(quotedFeedback), quotedFeedback);
   const bareTag = "Explain <user_request>foo</user_request> in XML.";
   assert.equal(unwrapClientPrompt(bareTag), bareTag);
 });
