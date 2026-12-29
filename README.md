@@ -1,64 +1,96 @@
 # multica-acp
 
-Use an existing [Multica](https://multica.ai/docs/chat) chat agent in [T3 Code](https://t3.codes/docs/providers-acp) or another ACP v1 client over stdio. This is an unofficial, early chat adapter. Each new ACP session creates a private Multica chat. The remote agent runs with its existing tools and permissions.
+Chat with your existing Multica agent inside T3 Code or any ACP v1 editor. Keep a thread open across restarts, review a one-file patch and check usage without leaving the editor.
 
-## Quick start
+[Product demo](https://malcohelper.github.io/multica-acp/#demo) · [npm](https://www.npmjs.com/package/multica-acp) · [Releases](https://github.com/malcohelper/multica-acp/releases) · [Privacy](#privacy-and-permissions)
 
-Use Node 22.13+ (24 recommended). Sign in to the Multica CLI and select a workspace where you can chat with an agent.
+[![A retro computer introducing the Multica adapter for T3 Code](https://raw.githubusercontent.com/malcohelper/multica-acp/main/overview.png)](https://malcohelper.github.io/multica-acp/)
+
+## Connect in three steps
+
+**1. Install.** Use Node.js 22.13 or newer (24 recommended). Sign in with the Multica CLI and select a workspace where you have permission to chat with an agent.
 
 ```sh
 npm install -g multica-acp
-multica-acp doctor
-multica-acp agents
+```
+
+**2. Choose an agent.** The setup command saves the selection locally.
+
+```sh
 multica-acp setup
 ```
 
-In T3 Code, open **Settings → Providers → Add provider → Set up manually → Run a local command**. Enter **Multica** as the name, **multica-acp** as the command and **serve** as one argument. Use the absolute executable path if the desktop app cannot find it. Start a new thread and select that provider.
+**3. Add the provider.** In [T3 Code](https://t3.codes/docs/providers-acp), open **Settings → Providers → Add provider → Set up manually → Run a local command**.
 
-To register several agents, give each provider a distinct name and supply three separate arguments, `serve`, `--agent`, and the agent ID. Exact unique names also work. Do not put credentials in arguments.
-
-## Commands in a thread
-
-Send a command as a standalone text prompt. If your editor intercepts slash commands, use `mc: status` in place of `/mc status`. Both prefixes support all commands.
-
-| Command | Action |
+| Field | Value |
 | --- | --- |
-| `/mc status` | Refresh runtime availability and show the linked issue ID and last chat task ID |
-| `/mc usage` | Fetch the last chat run's reported input, output and cache tokens by model |
-| `/mc file src/app.ts` | Preview a local file in an ACP permission request and share it after approval. Put instructions on the next line of the same prompt |
-| `/mc review` | Show the proposed diff for that file |
-| `/mc apply` | Request permission to apply the pending edit. Refuse if the file changed |
-| `/mc link DEV-42` | Save an existing issue key or UUID for this session |
-| `/mc post Check the failing test` | Request permission to post this text as an issue comment mentioning the selected agent |
-| `/mc runs` | Show linked issue status, aggregate usage, missing usage count and up to ten recent runs |
-| `/mc unlink` | Clear the local issue association |
+| Display name | Multica |
+| Command | `multica-acp` |
+| Argument | `serve` |
 
-For example, send the following as one message, then use `/mc review` and `/mc apply` if a patch is available.
+Start a thread with **Multica** and send `mc: status` to check runtime availability. Then type a regular message to chat.
+
+<details>
+<summary>Multiple agents, desktop PATH and connection checks</summary>
+
+- Add a provider for each agent. Enter `serve`, `--agent` and the agent ID as **three separate arguments**. Exact unique names also work.
+- If the desktop app cannot find the command, use the absolute path from `command -v multica-acp` on macOS/Linux or `where.exe multica-acp` on Windows.
+- Run `multica-acp doctor` to test access without sending a message. Run `multica-acp agents` for names, IDs and availability. Visibility alone does not guarantee invocation rights.
+- If a run stays queued, check the runtime. Local cancellation, disconnects and the 30-minute timeout stop waiting only. Check the remote chat before retrying.
+
+</details>
+
+## Try a code change
+
+Send both lines as **one message**. Replace the path with an existing file in your workspace.
 
 ```text
-/mc file src/app.ts
+mc: file src/app.ts
 Handle empty input and return one unified diff.
 ```
 
-Use a supervised client for manual approval. Client auto-approval settings may accept ACP requests. The adapter requires an allow-once response for sharing files, applying patches and posting comments. Use a trusted workspace. File sharing supports one existing UTF-8 file up to 64 KiB with a simple relative path. Hidden paths, symlinks and common key files are blocked. Check for sensitive content yourself. Patches must be fenced unified diffs for that file. Pending edits expire on the next chat send or provider restart. Writes replace the file and may lose extended attributes.
+Review the file in the permission prompt before sharing it. When the agent returns a compatible patch, send `mc: review`, then `mc: apply` to request the edit. The adapter checks the current file against the original snapshot.
 
-## Behavior and limits
+## Track work
 
-- Prompt text and editor-supplied embedded text go to the remote agent. No automatic repository upload, local shell execution or MCP forwarding.
-- The adapter polls sequenced text events for the active chat task and reconciles them with the final reply. Short runs can finish before the first poll. When events are unavailable, it returns the completed message. Token totals appear when reported.
-- Local cancellation, disconnects and the 30-minute timeout stop waiting only. Check Multica before retrying. Offline runtimes can leave work queued.
-- Linking is local. Only `/mc post` sends an issue comment. Issue readers can see it and it may trigger work. Check `/mc runs` for execution. Ordinary chat remains private and is excluded from [project-filtered analytics](https://multica.ai/docs/analytics). No retroactive attribution.
-- Uses Multica 0.17.3 HTTP routes. Access depends on workspace permissions. Seeing an agent in the list does not guarantee permission to invoke it.
+> **Private chat and issue activity are separate.** Linking saves a local reference. To request work that appears on the issue, use `mc: post`. Issue readers can see that comment and the mention may start a run.
 
-## Configuration and privacy
+Send each command separately. The equivalent slash syntax also works, for example `/mc usage`.
 
-The default credential source is `~/.multica/config.json`. Set `MULTICA_ACP_CONFIG` for another CLI config file. Without the CLI, provide `MULTICA_SERVER_URL`, `MULTICA_WORKSPACE_ID` and `MULTICA_TOKEN` via a trusted environment. Use a personal access token with REST access. HTTPS is required except on loopback. Never commit tokens or share your config.
+| Command | Result |
+| --- | --- |
+| `mc: status` | Runtime availability, linked issue ID and last chat task ID |
+| `mc: usage` | Reported input, output and cache tokens for the last chat run |
+| `mc: link DEV-42` | Associate this thread with an existing issue key or UUID |
+| `mc: post Check the failing test` | Request approval to post a comment mentioning the agent |
+| `mc: runs` | Issue status, up to ten runs, aggregate tokens and unreported run count |
+| `mc: unlink` | Clear the association |
 
-`MULTICA_ACP_AGENT` overrides the saved selection. An explicit `--agent` takes precedence. Run setup again after switching workspace. Doctor checks agent listing without sending messages.
+The adapter polls sequenced text events and reconciles them with the final reply. Short runs can finish before the first poll. When events are unavailable, the completed reply appears instead. Ordinary chat is excluded from [project-filtered analytics](https://multica.ai/docs/analytics).
 
-`~/.multica-acp` (override with `MULTICA_ACP_HOME`) stores the selected agent and a SQLite mapping of ACP sessions to remote chats, scoped by server, workspace, agent and working directory. Load replays remote messages. Resume reconnects without replay. Both require server access.
+## Privacy and permissions
 
-Optional `MULTICA_ACP_CACHE=1` also saves plaintext transcript snapshots in SQLite on load, resume and completed turns. Enable only where permitted. Deleting a remote message does not clear local snapshots. To clear all adapter state, close the provider and remove the adapter's data directory. This loses session mappings. Your editor and Multica may retain their own copies.
+- Each ACP session creates a [Multica chat](https://multica.ai/docs/chat). Prompts, editor-supplied text and approved file contents go to Multica. The agent uses its existing remote permissions.
+- Use supervised mode for manual approval. Client auto-approval settings may accept requests to share files, apply edits or post comments.
+- Share one existing UTF-8 file up to 64 KiB. Hidden paths, symlinks and common key files are blocked. Check for secrets yourself. The adapter does not upload your repository or execute local shell commands.
+- Edits require a fenced unified diff for the shared file. Pending edits expire on the next chat send or provider restart. Replacing a file may lose extended attributes.
+
+<details>
+<summary>Credentials, environment variables and local storage</summary>
+
+| Setting | Purpose |
+| --- | --- |
+| `MULTICA_ACP_CONFIG` | Override the CLI config file, normally `~/.multica/config.json` |
+| `MULTICA_SERVER_URL`, `MULTICA_WORKSPACE_ID`, `MULTICA_TOKEN` | Alternative to CLI login. Use a trusted environment and a personal access token with REST access. HTTPS is required except on loopback |
+| `MULTICA_ACP_AGENT` | Override the saved agent. An explicit `--agent` takes precedence |
+| `MULTICA_ACP_HOME` | Override the data directory, normally `~/.multica-acp` |
+| `MULTICA_ACP_CACHE=1` | Opt in to plaintext transcript snapshots. Enable only where permitted |
+
+Never put credentials in command arguments. Run setup again after switching workspaces. SQLite stores local session mappings, issue links and last task IDs. Loading replays remote history. Resuming reconnects without replay. Both need server access.
+
+Deleting a remote message does not clear cached snapshots. To clear all adapter data, close the provider and remove its data directory. This loses session mappings. The editor and Multica may retain separate copies.
+
+</details>
 
 ## Development
 
@@ -68,6 +100,8 @@ npm test
 npm pack
 ```
 
-Tests use a loopback mock and a spawned ACP stdio process. No live account is needed.
+Tests run against a loopback mock. The adapter targets Multica 0.17.3 HTTP routes. Server upgrades may change these routes.
 
-MIT licensed. Independent of Multica and T3 Code.
+The [homepage](https://malcohelper.github.io/multica-acp/) uses Three.js, Remotion Player and Motion. Run `cd website && npm ci && npm run build` and commit the generated `docs/` directory for GitHub Pages. Run `node check.mjs` from that directory with `CHROME_PATH` set to a Chromium executable and `OUT` set to a screenshot directory.
+
+Independent project · [MIT](LICENSE)

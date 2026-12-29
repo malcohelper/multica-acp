@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>multica-acp — Your Multica agent, inside T3 Code</title>
+    <meta
+      name="description"
+      content="Chat with existing Multica agents from T3 Code. Share a file, review a patch and track issue runs over ACP."
+    />
+    <link rel="canonical" href="https://malcohelper.github.io/multica-acp/" />
+    <meta name="theme-color" content="#f7f4eb" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="multica-acp" />
+    <meta
+      property="og:title"
+      content="multica-acp — Your Multica agent, inside T3 Code"
+    />
+    <meta
+      property="og:description"
+      content="Chat with existing Multica agents from T3 Code. Share a file, review a patch and track issue runs over ACP."
+    />
+    <meta
+      property="og:image"
+      content="https://malcohelper.github.io/multica-acp/overview.jpg"
+    />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="A retro computer beside the words Your agent. Your editor."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="#"
+          ><img src="./mark.svg" width="32" height="32" alt="" />multica-acp</a
+        ><a href="#demo">Demo</a><a href="#setup">Setup</a
+        ><a href="https://github.com/malcohelper/multica-acp">GitHub ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section id="hero">
+        <div class="intro">
+          <div class="label">
+            <i></i> ACP FOR T3 CODE &nbsp; / &nbsp; V0.5.0
+          </div>
+          <h1>Your agent.<br /><em>Your editor.</em></h1>
+          <p>
+            Bring your Multica agent into T3 Code. Share a file, review the diff
+            and follow issue runs without leaving your thread.
+          </p>
+          <div class="actions">
+            <a class="btn" href="#setup">Get started <span>↓</span></a
+            ><a href="#demo">See it in action <span>↘</span></a>
+          </div>
+        </div>
+        <figure>
+          <div
+            id="computer"
+            role="img"
+            aria-label="A cream desktop computer with an orange pixel smile on its screen"
+          >
+            <img src="./computer.png" width="100%" alt="" />
+          </div>
+          <figcaption>FIG. 01 &nbsp; / &nbsp; THE LOCAL ADAPTER</figcaption>
+        </figure>
+      </section>
+      <section id="demo">
+        <div class="wrap">
+          <div class="label"><i></i> THE WORKFLOW</div>
+          <h2>One file at a time.</h2>
+          <p>
+            Choose exactly what to share. Inspect the proposed changes before
+            applying them.
+          </p>
+          <div id="film"></div>
+          <small
+            >Illustrative demo · No live connection or credentials
+            required.</small
+          >
+        </div>
+      </section>
+      <section id="setup" class="wrap">
+        <div class="label"><i></i> QUICK START</div>
+        <h2>Ready when you are.</h2>
+        <p>
+          Use Node.js 22.13+ and a Multica CLI account with permission to chat
+          with an agent.
+        </p>
+        <article>
+          <b>01</b>
+          <div>
+            <h3>Install the adapter.</h3>
+            <div class="shell">
+              <code>npm install -g multica-acp</code><button>Copy</button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <b>02</b>
+          <div>
+            <h3>Choose your agent.</h3>
+            <div class="shell">
+              <code>multica-acp setup</code><button>Copy</button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <b>03</b>
+          <div>
+            <h3>Connect T3 Code.</h3>
+            <p>
+              In Settings → Providers, choose Add provider → Set up manually →
+              Run a local command.
+            </p>
+            <div class="shell">
+              <code>multica-acp</code><button>Copy</button>
+            </div>
+            <p>
+              Use <code>serve</code> as a separate argument. Open a new thread
+              and send <code>mc: status</code>.
+            </p>
+          </div>
+        </article>
+        <details>
+          <summary>What leaves my machine?</summary>
+          <p>
+            Prompts and text supplied by your editor go to Multica. The file
+            command asks the client for permission to send one text file up to
+            64 KiB. Use supervised mode for manual approvals. Session mappings
+            stay local.
+          </p>
+        </details>
+        <details>
+          <summary>How does issue tracking work?</summary>
+          <p>
+            Use <code>mc: link DEV-42</code> to save a local association. Only
+            <code>mc: post</code> posts a shared issue comment. Check
+            <code>mc: runs</code> for activity and token totals. Private chat
+            stays separate.
+          </p>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <span>Independent project · MIT</span
+      ><a href="https://www.npmjs.com/package/multica-acp">npm ↗</a
+      ><a href="https://github.com/malcohelper/multica-acp#readme">Docs ↗</a>
+    </footer>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
