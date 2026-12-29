@@ -32,7 +32,7 @@ import { unwrapClientPrompt, unwrapDelegateCommand } from "./prompt.js";
 
 import { sessionMemory, displayPrompt } from "./memory.js";
 
-const VERSION = "0.6.5";
+const VERSION = "0.6.6";
 const HELP_COMMANDS =
   "/mc status · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
@@ -732,11 +732,7 @@ async function main() {
                 );
             }
             const answer = replies.map((m) => m.content).join("\n\n");
-            if (
-              !sharedFiles.length &&
-              prompt.length === 1 &&
-              prompt[0].type === "text"
-            )
+            if (!sharedFiles.length && standalone)
               memory.remember(sessionId, content, answer);
             if (!live && streamOK) {
               const events = await chunks(api, sent.task_id, seq, signal).catch(

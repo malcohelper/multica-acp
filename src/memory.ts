@@ -29,14 +29,17 @@ function clean(text: string) {
     .slice(0, 1000);
 }
 
-export function sessionMemory(db: DatabaseSync) {
+export function sessionMemory(
+  db: DatabaseSync,
+  defaultEnabled = process.env.MULTICA_ACP_MEMORY !== "0",
+) {
   db.exec(`CREATE TABLE IF NOT EXISTS memory (
     session TEXT PRIMARY KEY, enabled INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
     turns TEXT NOT NULL DEFAULT '[]', forgotten INTEGER NOT NULL DEFAULT 0)`);
   function read(session: string) {
     const row = db.prepare("SELECT * FROM memory WHERE session=?").get(session);
     return {
-      enabled: !!row?.enabled,
+      enabled: row ? !!row.enabled : defaultEnabled,
       pending: !!row?.pending,
       forgotten: !!row?.forgotten,
       turns: JSON.parse(String(row?.turns ?? "[]")) as Turn[],
@@ -78,10 +81,10 @@ export function sessionMemory(db: DatabaseSync) {
       if (!user || !assistant) return;
       const turns = [...m.turns, { user, assistant }].slice(-LIMIT);
       while (JSON.stringify(turns).length > 12000) turns.shift();
-      db.prepare("UPDATE memory SET turns=? WHERE session=? AND enabled=1").run(
-        JSON.stringify(turns),
-        session,
-      );
+      db.prepare(
+        `INSERT INTO memory(session,enabled,turns) VALUES(?,1,?)
+         ON CONFLICT(session) DO UPDATE SET turns=excluded.turns WHERE memory.enabled=1`,
+      ).run(session, JSON.stringify(turns));
     },
     prepareRecovery(session: string) {
       db.prepare(

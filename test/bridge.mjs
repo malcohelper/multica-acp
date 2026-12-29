@@ -410,7 +410,10 @@ function testRecovery(enabled) {
           sessionId,
           prompt: [{ type: "text", text }],
         });
-      assert.match((await ask(a, "mc: memory")).updates.join(""), /memory off/);
+      assert.match(
+        (await ask(a, "mc: memory")).updates.join(""),
+        /memory on · 0\/6/,
+      );
       const sender =
         '[T3 Code: the agent in T3 thread "test-session" sent this message, not the user.]\n\n';
       const split = (parts) =>
@@ -419,22 +422,24 @@ function testRecovery(enabled) {
           prompt: parts.map((text) => ({ type: "text", text })),
         });
       assert.ok((await split(["mc: memory on", "extra"])).error);
-      if (enabled)
+      if (!enabled)
         assert.match(
           (
             await split([
               "<t3_code_instructions>rules</t3_code_instructions>",
               "<user_request>",
-              sender + "mc: memory on",
+              sender + "mc: memory off",
               "</user_request>",
             ])
           ).updates.join(""),
-          /memory on/,
+          /memory off/,
         );
-      const t1 = await a.call("session/prompt", {
-        sessionId,
-        prompt: [{ type: "text", text: "số 1" }],
-      });
+      const t1 = await split([
+        "<t3_code_instructions>rules</t3_code_instructions>",
+        "<user_request>",
+        "số 1",
+        "</user_request>",
+      ]);
       assert.match(t1.updates.join(""), /reply from chat-1/);
 
       // Delete chat-1 remotely; next turn on the SAME T3 session must recover.

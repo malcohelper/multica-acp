@@ -35,3 +35,24 @@ test("bounded, isolated recovery strips metadata and forget clears only this ses
   assert.deepEqual(m.read("a").turns, []);
   db.close();
 });
+
+test("default recovery saves the first turn and respects persistent opt-outs", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE transcript(session TEXT)");
+  const m = sessionMemory(db, true);
+  m.remember("new", "first", "OK");
+  assert.equal(sessionMemory(db, true).read("new").turns.length, 1);
+  m.clear("new", false);
+  m.clear("forgotten", true);
+  const reopened = sessionMemory(db, true);
+  for (const id of ["new", "forgotten"]) {
+    reopened.remember(id, "hidden", "hidden");
+    assert.equal(reopened.status(id), "memory off");
+    assert.deepEqual(reopened.read(id).turns, []);
+  }
+  const disabled = sessionMemory(db, false);
+  assert.equal(disabled.status("fresh"), "memory off");
+  disabled.enable("fresh");
+  assert.equal(disabled.read("fresh").enabled, true);
+  db.close();
+});

@@ -101,6 +101,7 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 | `MULTICA_SERVER_URL`, `MULTICA_WORKSPACE_ID`, `MULTICA_TOKEN` | Alternative to CLI login. Use a trusted environment and a personal access token with REST/WS access. HTTPS/WSS is required except on loopback |
 | `MULTICA_ACP_AGENT`                                           | Override the saved agent. An explicit `--agent` takes precedence                                                                              |
 | `MULTICA_ACP_HOME`                                            | Override the data directory, normally `~/.multica-acp`                                                                                        |
+| `MULTICA_ACP_MEMORY=0` | Default recovery to off for sessions without an explicit memory setting or saved turns |
 | `MULTICA_ACP_CACHE=1`                                         | Opt in to plaintext transcript snapshots. Enable only where permitted                                                                         |
 | `MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1`                        | Forward T3 Code's outer `<t3_code_instructions>` / `<runtime_info>` / `<pull_request_linking>` wrapper verbatim instead of stripping it       |
 
@@ -110,9 +111,9 @@ T3 delegates can send standalone `mc:` or `/mc` commands. The adapter recognizes
 
 ### Recover after deleting a Multica chat
 
-Recovery is **off by default**. Send `mc: memory on` in the ACP session before chatting. This authorizes sending recent text back to the same agent if the chat returns HTTP 404, including after intentional deletion. The adapter stores up to six subsequent completed plain-text exchanges in plaintext SQLite, up to 1,000 characters per message and 12,000 serialized characters total. File commands, embedded resources and local commands are excluded. Ordinary messages and replies can still contain sensitive information.
+Recovery is **on by default** as of 0.6.6. Recent text is sent back to the same agent if the chat returns HTTP 404, including after intentional deletion. Use `mc: memory off` before chatting to opt out. Sessions disabled with `mc: memory off` or `mc: forget` stay disabled until `mc: memory on`. Earlier history is never imported. The adapter stores up to six subsequent completed plain-text exchanges in plaintext SQLite, up to 1,000 characters per message and 12,000 serialized characters total. File commands, embedded resources and local commands are excluded. Ordinary messages and replies can still contain sensitive information.
 
-The next message to the replacement chat carries this context once. Loading or resuming alone does not send it. Use `mc: memory off` to erase the recovery buffer. The separate `MULTICA_ACP_CACHE` transcript is never used to rebuild memory. Use `mc: forget` to clear both for this session. It leaves pinned paths, issue links, T3 history and existing remote messages intact. A new ACP session starts with no memory.
+The next message to the replacement chat carries this context once. Loading or resuming alone does not send it. Use `mc: memory off` to erase the recovery buffer. The separate `MULTICA_ACP_CACHE` transcript is never used to rebuild memory. Use `mc: forget` to clear both for this session. It leaves pinned paths, issue links, T3 history and existing remote messages intact. Each new ACP session starts with an empty buffer.
 
 Deleting a remote message does not clear cached snapshots. To clear all adapter data, close the provider and remove its data directory. This loses session mappings. The editor and Multica may retain separate copies.
 
