@@ -582,3 +582,137 @@ function testRecovery(enabled) {
     },
   );
 }
+
+test(
+  "creates remote chat lazily so empty probes and local commands create zero chats",
+  { timeout: 15000 },
+  async (t) => {
+    const home = mkdtempSync(join(tmpdir(), "multica-lazy-"));
+    let created = 0;
+    const server = createServer(async (req, res) => {
+      if (req.url?.startsWith("/ws?")) {
+        res.statusCode = 404;
+        return res.end();
+      }
+      const reply = (x) => res.end(JSON.stringify(x));
+      if (req.url === "/api/agents") return reply([{ id: "a", name: "Test" }]);
+      if (req.url === "/api/chat/sessions" && req.method === "POST") {
+        created++;
+        return reply({ id: `lazy-${created}` });
+      }
+      if (req.url?.startsWith("/api/tasks/"))
+        return reply(req.url.endsWith("/usage") ? { usage: [] } : []);
+      const m = req.url?.match(/^\/api\/chat\/sessions\/([\w-]+)\/(.+)$/);
+      assert.ok(m, `unexpected URL: ${req.url}`);
+      const [, cid, rest] = m;
+      if (rest === "pending-task") return reply({});
+      if (rest === "messages" && req.method === "POST")
+        return reply({ task_id: `t-${cid}`, message_id: `m-${cid}` });
+      if (rest === "messages" && req.method === "GET")
+        return reply([
+          {
+            id: `r-${cid}`,
+            role: "assistant",
+            content: `ok from ${cid}`,
+            task_id: `t-${cid}`,
+          },
+        ]);
+      res.statusCode = 404;
+      res.end();
+    });
+    server.on("upgrade", (_req, socket) => {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      socket.destroy();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => {
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(home, { recursive: true, force: true });
+    });
+
+    const start = async () => {
+      const p = spawn(
+        process.execPath,
+        ["dist/cli.js", "serve", "--agent", "Test"],
+        {
+          env: {
+            ...process.env,
+            MULTICA_ACP_CONFIG: join(home, "none"),
+            MULTICA_TOKEN: "test-only",
+            MULTICA_WORKSPACE_ID: "workspace",
+            MULTICA_SERVER_URL: "http://127.0.0.1:" + server.address().port,
+            MULTICA_ACP_HOME: home,
+          },
+        },
+      );
+      t.after(() => p.kill());
+      const lines = createInterface({ input: p.stdout })[
+        Symbol.asyncIterator
+      ]();
+      let n = 0;
+      async function call(method, params) {
+        const id = ++n;
+        p.stdin.write(
+          JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n",
+        );
+        const updates = [];
+        for (;;) {
+          const msg = JSON.parse((await lines.next()).value);
+          if (msg.id === id) return { ...msg, updates };
+          updates.push(msg.params.update.content.text);
+        }
+      }
+      await call("initialize", { protocolVersion: 1, clientCapabilities: {} });
+      return { call, p };
+    };
+
+    const a = await start();
+    // Simulate repeated T3 health probes opening empty sessions.
+    await a.call("session/new", { cwd: home, mcpServers: [] });
+    await a.call("session/new", { cwd: home, mcpServers: [] });
+    const { sessionId } = (
+      await a.call("session/new", { cwd: home, mcpServers: [] })
+    ).result;
+    assert.equal(created, 0);
+
+    const ask = (client, text) =>
+      client.call("session/prompt", {
+        sessionId,
+        prompt: [{ type: "text", text }],
+      });
+    assert.match((await ask(a, "mc: status")).updates.join(""), /Test/);
+    assert.match(
+      (await ask(a, "mc: sync")).updates.join(""),
+      /No remote chat yet/,
+    );
+    assert.match(
+      (await ask(a, "mc: files")).updates.join(""),
+      /No remote chat yet/,
+    );
+    assert.equal(created, 0);
+    a.p.stdin.end();
+    await once(a.p, "exit");
+
+    // Reopen lazy session before any message is sent — still zero remote chats.
+    const b = await start();
+    assert.equal(
+      (await b.call("session/load", { cwd: home, mcpServers: [], sessionId }))
+        .error,
+      undefined,
+    );
+    assert.equal(
+      (await b.call("session/resume", { cwd: home, mcpServers: [], sessionId }))
+        .error,
+      undefined,
+    );
+    assert.equal(created, 0);
+
+    // First real chat creates exactly one remote session; second turn reuses it.
+    assert.match((await ask(b, "hello")).updates.join(""), /ok from lazy-1/);
+    assert.equal(created, 1);
+    assert.match((await ask(b, "again")).updates.join(""), /ok from lazy-1/);
+    assert.equal(created, 1);
+  },
+);

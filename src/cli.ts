@@ -34,7 +34,7 @@ import { sessionMemory } from "./memory.js";
 
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 const HELP_COMMANDS =
   "/mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
@@ -175,6 +175,14 @@ async function main() {
       },
     });
   }
+  async function ensureRemote(sessionId: string): Promise<string> {
+    const existing = loaded.get(sessionId);
+    if (existing) return existing;
+    const fresh = (await api.create(agent.id)).id;
+    db.prepare("UPDATE sessions SET remote=? WHERE id=?").run(fresh, sessionId);
+    loaded.set(sessionId, fresh);
+    return fresh;
+  }
   async function recreateRemote(sessionId: string): Promise<string> {
     const fresh = (await api.create(agent.id)).id;
     db.exec("BEGIN IMMEDIATE");
@@ -214,7 +222,11 @@ async function main() {
         -32000,
         "Unknown session for this workspace, directory or agent",
       );
-    const remote = String(row.remote);
+    const remote = String(row.remote ?? "");
+    if (!remote) {
+      loaded.set(sessionId, "");
+      return {};
+    }
     try {
       const history = await api.history(remote);
       cache(sessionId, history);
@@ -249,16 +261,18 @@ async function main() {
       };
     })
     .onRequest("session/new", async ({ params: { cwd } }) => {
+      // Create the remote Multica chat lazily on the first real message so
+      // client health probes that open and close empty sessions do not pollute
+      // the user's Multica chat list.
       const sessionId = randomUUID();
-      const remote = (await api.create(agent.id)).id;
       db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(
         sessionId,
         scope,
         agent.id,
         cwd,
-        remote,
+        "",
       );
-      loaded.set(sessionId, remote);
+      loaded.set(sessionId, "");
       return { sessionId };
     })
     .onRequest("session/load", async ({ params: { sessionId, cwd } }) => {
@@ -271,9 +285,9 @@ async function main() {
       active.get(sessionId)?.abort();
     })
     .onRequest("session/prompt", async ({ params: { sessionId, prompt } }) => {
-      const remote = loaded.get(sessionId);
-      if (!remote || active.has(sessionId))
+      if (!loaded.has(sessionId) || active.has(sessionId))
         throw new acp.RequestError(-32000, "Session missing or busy");
+      const remote = loaded.get(sessionId)!;
       const raw = prompt
         .map((p) => {
           if (p.type === "text") return p.text;
@@ -399,6 +413,7 @@ async function main() {
           return rendered.join("\n\n");
         };
         const pull = async (all = false) => {
+          if (!remote) return false;
           const history = await api.history(remote, signal);
           await sync.pull(
             sessionId,
@@ -409,8 +424,12 @@ async function main() {
             say,
             show,
           );
+          return true;
         };
-        if (!/^\/mc(?:\s|$)/.test(content) || content === "/mc status") {
+        if (
+          remote &&
+          (!/^\/mc(?:\s|$)/.test(content) || content === "/mc status")
+        ) {
           try {
             await pull();
           } catch (e) {
@@ -429,12 +448,15 @@ async function main() {
           if (cmd === "sync") {
             if (lines.length || !["", "all"].includes(arg))
               return done("Use mc: sync [all]");
-            await pull(arg === "all");
+            if (!(await pull(arg === "all")))
+              return done("No remote chat yet. Send a message first.");
             return done("Multica chat synced.");
           }
           if (cmd === "files" || cmd === "download") {
             if (lines.length || (cmd === "files" ? arg : !arg))
               return done("Use mc: files or mc: download ID");
+            if (!remote)
+              return done("No remote chat yet. Send a message first.");
             const files = (await api.history(remote, signal)).flatMap(
               (m) => m.attachments ?? [],
             );
@@ -685,7 +707,7 @@ async function main() {
         // Connect WS before sending so fast runs do not miss early events.
         // Failures fall back silently to polling.
         await realtime.ensureConnected(1500);
-        let activeRemote = remote;
+        let activeRemote = await ensureRemote(sessionId);
         const send = async () => {
           const prefix = memory.prefix(sessionId);
           const result = await api.send(
