@@ -108,3 +108,32 @@ test("command output preserves long streams, exit status and upstream truncation
   assert.doesNotMatch(JSON.stringify(update), /HIDDEN/);
   assert.doesNotMatch(JSON.stringify(formatToolResult("t", {...event,tool:"Read"}, new Map())), /warning/);
 });
+
+test("running commands preserve Multica task paths and mask credential lines", async () => {
+  const { formatToolCall } = await import("../dist/issue-mode.js");
+  const path = "/home/multica/workspaces/sit/task-31977f328649/workdir";
+  const command = `cd ${path}\nTOKEN=hidden sk-1234567890123456\nnpm test`;
+  const call = formatToolCall("run", { tool: "Bash", seq: 1, input: { command, timeout: 280000 } });
+  assert.equal(call.rawInput.command, `cd ${path}\n[redacted]\nnpm test`);
+  assert.ok(call.content[0].content.text.includes(call.rawInput.command));
+  assert.doesNotMatch(JSON.stringify(call), /hidden|1234567890123456/);
+});
+
+test("running MCP calls show the query and protect sensitive arguments", async () => {
+  const { formatToolCall } = await import("../dist/issue-mode.js");
+  const call = formatToolCall("run", { tool: "mcp__figma-handoff__search_specs", seq: 2,
+    input: { query: "align-justify", api_key: "hidden", description: "Search" } });
+  assert.match(call.title, /align-justify/);
+  assert.match(call.content[0].content.text, /align-justify/);
+  assert.doesNotMatch(JSON.stringify(call), /hidden/);
+});
+
+test("MCP results retain readable text when Multica cuts off JSON", async () => {
+  const { formatToolResult } = await import("../dist/issue-mode.js");
+  const update = formatToolResult("run", {
+    tool: "mcp__figma-handoff__get_frame", call_id: "frame",
+    output: '[{"type":"text","text":"Rich Text Editor\\nAlignment',
+    output_truncated: true,
+  }, new Map());
+  assert.equal(update.content[0].content.text, "Rich Text Editor\nAlignment\n[Output truncated by Multica]");
+});

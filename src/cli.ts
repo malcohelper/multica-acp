@@ -39,6 +39,11 @@ import { formatToolCall, formatToolResult, issueMode } from "./issue-mode.js";
 import { cell, metrics, table } from "./markdown.js";
 import { commandsForMode, normalizeCommand } from "./commands.js";
 import {
+  VERSION,
+  formatStaleVersionNotice,
+  inspectAdapterVersion,
+} from "./version.js";
+import {
   extractAcpBlocks,
   extractT3TextAttachments,
   formatUploadSummary,
@@ -53,7 +58,6 @@ import {
   resolveWorkspaceId,
   sortAgents,
 } from "./models.js";
-const VERSION = "0.8.5";
 function commandHelp(issue: boolean) {
   return [
     issue ? "### Issue Mode commands" : "### Slash commands · Chat Mode", "",
@@ -170,6 +174,7 @@ async function main() {
   const patches = new Map<string, PatchSet>();
   const loaded = new Map<string, string>();
   const sessionAgents = new Map<string, Agent>();
+  const warnedVersions = new Map<string, string>();
   const active = new Map<string, AbortController>();
   const realtime = new RealtimeClient(api.c);
 
@@ -410,6 +415,11 @@ async function main() {
     .onRequest("initialize", async () => {
       return {
         protocolVersion: acp.PROTOCOL_VERSION,
+        agentInfo: {
+          name: "multica-acp",
+          title: "Multica ACP",
+          version: VERSION,
+        },
         agentCapabilities: {
           loadSession: true,
           promptCapabilities: { image: true, embeddedContext: true },
@@ -700,6 +710,19 @@ async function main() {
         let sharedFiles: Snapshot[] = [];
         content = normalizeCommand(unwrapDelegateCommand(content));
         const wasIssueMode = Boolean(issues.read(sessionId));
+        const versionStatus = inspectAdapterVersion();
+        const trimmedCmd = content.trim();
+        const isStatusCommand =
+          trimmedCmd === "/mc status" ||
+          (wasIssueMode && trimmedCmd === "/mc issue");
+        if (versionStatus.outdated && versionStatus.installed) {
+          if (isStatusCommand) {
+            warnedVersions.set(sessionId, versionStatus.installed);
+          } else if (warnedVersions.get(sessionId) !== versionStatus.installed) {
+            warnedVersions.set(sessionId, versionStatus.installed);
+            await say(formatStaleVersionNotice(versionStatus) + "\n\n");
+          }
+        }
         const command = content.trim().match(/^\/mc(?:[ \t]+([a-z]+))?(?=\s|$)/);
         if (command) {
           const name = command[1] ? "mc:" + command[1] : "mc";
@@ -896,17 +919,24 @@ async function main() {
               .then(p => queueState(p, String(state.task ?? "")).label)
               .catch(() => { signal.throwIfAborted(); return "Unavailable"; }) : "Idle";
             const icon = availability === "online" ? "🟢" : availability === "offline" ? "🔴" : "⚪";
-            return await done(metrics(icon + " " + cell(agent.name) + " · " + cell(availability), [
-              ["Workspace", parsed.workspace || api.c.workspace],
-              ["Mode", "Chat"],
-              ["Chat queue", queue],
-              ["Streaming", streamMode === "ws" ? "WebSocket" : "Polling"],
-              ["Memory", memory.status(sessionId).replace(/^memory /, "")],
-              ["Handoff", transfer.summary(sessionId)],
-              ["Context", pinned.length + (pinned.length === 1 ? " file" : " files")],
-              ["Issue", state.issue || "—"],
-              ["Last chat run", state.task || "—"],
-            ]));
+            const notice = formatStaleVersionNotice(versionStatus);
+            if (versionStatus.outdated && versionStatus.installed) {
+              warnedVersions.set(sessionId, versionStatus.installed);
+            }
+            return await done(
+              metrics(icon + " " + cell(agent.name) + " · " + cell(availability), [
+                ["Adapter", versionStatus.label],
+                ["Workspace", parsed.workspace || api.c.workspace],
+                ["Mode", "Chat"],
+                ["Chat queue", queue],
+                ["Streaming", streamMode === "ws" ? "WebSocket" : "Polling"],
+                ["Memory", memory.status(sessionId).replace(/^memory /, "")],
+                ["Handoff", transfer.summary(sessionId)],
+                ["Context", pinned.length + (pinned.length === 1 ? " file" : " files")],
+                ["Issue", state.issue || "—"],
+                ["Last chat run", state.task || "—"],
+              ]) + (notice ? "\n\n" + notice : ""),
+            );
           }
           if (cmd === "usage")
             return await done(
@@ -1145,12 +1175,21 @@ async function main() {
           wakeNow = undefined;
           fn?.();
         };
-        // WebSocket and HTTP may deliver the same call. Track tools separately
-        // from text so a later text delta cannot hide an earlier command.
+        // WebSocket and HTTP may deliver the same call. Track tools
+        // separately from text so a later text delta cannot hide an earlier command.
         const seenTools = new Set<number>();
         const openTools = new Map<string, string>();
+        const priorUnfinishedTools = new Map<
+          string,
+          import("./api.js").TaskChunk
+        >();
         const processTool = (ev: import("./api.js").TaskChunk) => {
-          if (ev.task_id !== sent.task_id || ev.seq <= previousSeq || seenTools.has(ev.seq)) return;
+          if (
+            ev.task_id !== sent.task_id ||
+            ev.seq <= previousSeq ||
+            seenTools.has(ev.seq)
+          )
+            return;
           if (ev.type === "tool_use") {
             const call = formatToolCall(sent.task_id, ev);
             seenTools.add(ev.seq);
@@ -1159,13 +1198,23 @@ async function main() {
             delete call.locations;
             emitChain = emitChain.then(() => toolCall(call)).catch(() => {});
           } else if (ev.type === "tool_result") {
-            const id = ev.call_id || [...openTools].find(([, name]) => !ev.tool || ev.tool === name)?.[0];
+            const id =
+              ev.call_id ||
+              [...openTools].find(
+                ([, name]) => !ev.tool || ev.tool === name,
+              )?.[0];
             if (!id || !openTools.has(id)) return;
-            const update = formatToolResult(sent.task_id, { ...ev, tool: ev.tool || openTools.get(id), call_id: id }, new Map());
+            const update = formatToolResult(
+              sent.task_id,
+              { ...ev, tool: ev.tool || openTools.get(id), call_id: id },
+              new Map(),
+            );
             if (!update) return;
             seenTools.add(ev.seq);
             openTools.delete(id);
-            emitChain = emitChain.then(() => toolUpdate(update)).catch(() => {});
+            emitChain = emitChain
+              .then(() => toolUpdate(update))
+              .catch(() => {});
           }
         };
         const streamText = (chunkSeq: number, text: string) => {
@@ -1176,16 +1225,47 @@ async function main() {
         };
         let httpSeq = -1;
         let restoredPrefix = "";
+        let rehydratedPriorTools = false;
         const readEvents = async () => {
-          const events = await chunks(api, sent.task_id, httpSeq, signal).catch(() => {
-            signal.throwIfAborted();
-            return [];
-          });
+          const events = await chunks(api, sent.task_id, httpSeq, signal).catch(
+            () => {
+              signal.throwIfAborted();
+              return [];
+            },
+          );
           if (events.length) {
             httpSeq = events[events.length - 1].seq;
-            for (const event of events)
-              if (event.seq <= previousSeq && event.type === "text" && event.content)
-                restoredPrefix += event.content;
+            for (const event of events) {
+              if (event.seq <= previousSeq) {
+                if (event.type === "text" && event.content) {
+                  restoredPrefix += event.content;
+                } else if (event.type === "tool_use") {
+                  const cid =
+                    event.call_id || `${sent.task_id}:${event.seq}`;
+                  priorUnfinishedTools.set(cid, event);
+                } else if (event.type === "tool_result") {
+                  const cid =
+                    event.call_id ||
+                    [...priorUnfinishedTools].find(
+                      ([, u]) => !event.tool || u.tool === event.tool,
+                    )?.[0];
+                  if (cid) priorUnfinishedTools.delete(cid);
+                }
+              }
+            }
+            if (!rehydratedPriorTools && previousSeq >= 0 && httpSeq >= previousSeq) {
+              rehydratedPriorTools = true;
+              for (const [cid, priorEv] of priorUnfinishedTools) {
+                if (openTools.has(cid)) continue;
+                const call = formatToolCall(sent.task_id, priorEv);
+                delete call.locations;
+                openTools.set(call.toolCallId, priorEv.tool || "");
+                emitChain = emitChain
+                  .then(() => toolCall(call))
+                  .catch(() => {});
+              }
+              priorUnfinishedTools.clear();
+            }
           }
           return events;
         };
