@@ -18,6 +18,7 @@ import {
 import { z } from "zod";
 import {
   usage,
+  queueState,
   chunks,
   resumeChunks,
   type TaskChunk,
@@ -39,7 +40,7 @@ import { sessionMemory } from "./memory.js";
 
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
-import { formatToolCall, formatToolResult, issueMode } from "./issue-mode.js";
+import { filterCommandOutput, formatToolCall, formatToolResult, issueMode } from "./issue-mode.js";
 import { cell, metrics, table } from "./markdown.js";
 import { commandsForMode, normalizeCommand } from "./commands.js";
 import {
@@ -69,17 +70,6 @@ function commandHelp(issue: boolean) {
       "- `/" + name + (input?.hint ? " " + input.hint : "") + "` — " + description,
     ),
   ].join("\n");
-}
-
-function queueState(p: Awaited<ReturnType<API["pending"]>>, task: string) {
-  const waiting = p.queued_tasks ?? [];
-  const total = waiting.length + Number(Boolean(p.task_id));
-  const index = waiting.findIndex(t => t.task_id === task);
-  const position = p.task_id === task ? 1 : index < 0 ? 0 : index + 1 + Number(Boolean(p.task_id));
-  const queued = position > 0 && (p.task_id !== task || p.status === "queued");
-  const label = !total ? "Idle" : queued ? "Queued · " + position + " of " + total
-    : (p.status ?? "Pending") + " · " + waiting.length + " waiting";
-  return { queued, position, label };
 }
 
 async function main() {
@@ -647,7 +637,7 @@ async function main() {
               "[Multica] No eligible T3 history. Only completed chat and plan entries can transfer.\n\n",
           });
         const done = async (text: string) => {
-          const detailed = /^\/mc(?::(?:status|usage|runs|history|files|context|handoff|review|memory))?$/.test(commandTitle);
+          const detailed = /^\/mc(?::(?:status|usage|runs|history|files|context|handoff|review|memory|tasks|track|untrack|result))?$/.test(commandTitle);
           await say((commandFailed || detailed ? banner(commandFailed) : "") + text);
           return { stopReason: "end_turn" as const };
         };
@@ -865,6 +855,58 @@ async function main() {
           const line = rawLine.trim();
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
+          if (cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
+            const { TaskRegistry, InputError } = await import("./tasks.js");
+            const registry = new TaskRegistry(api);
+            try {
+              if (cmd === "untrack") {
+                if (lines.length || !/^[\w-]{1,256}$/.test(arg))
+                  return await usageError("Use /mc:untrack TASK_ID");
+                if (!remote || !registry.untrack(remote,arg))
+                  return await usageError("No matching ACP task shared from this chat.");
+                return await done("Removed `" + arg + "` from the registry. Remote work and other tasks are unchanged.");
+              }
+              if (cmd === "track") {
+                if (lines.length || arg) return await usageError("Use /mc:track");
+                if (!remote || !state.task) return await usageError("No chat run to track.");
+                const task = String(state.task);
+                await allow("Share this task with Multica MCP clients",
+                  "Allow clients with the same login and adapter home to inspect task " +
+                  task + " (events, results, usage and files) and send follow-ups in this chat with " + agent.name + ".");
+                registry.track({task, agent:agent.id, chat:remote, group_id:null});
+                return await done("Tracking `" + task + "` in /mc:tasks and multica_list_tasks.");
+              }
+              if (cmd === "tasks") {
+                if (lines.length || !["", "refresh", "active", "failed"].includes(arg))
+                  return await usageError("Use /mc:tasks [refresh | active | failed]");
+                const {tasks} = registry.list({
+                  limit:10, offset:0, status:arg === "refresh" ? undefined : arg,
+                });
+                if (!tasks.length) return await done("No matching tasks. Use /mc:track to share the last chat task.");
+                const fresh = arg === "refresh"
+                  ? await registry.batch(tasks.map(t => t.task_id), signal) : undefined;
+                return await done(
+                  (fresh ? "### Latest task status" : "### Saved task status · /mc:tasks refresh for live status") +
+                  "\n\n" + table(["Task", "Agent", "Source", "Group", "Status"], tasks.map((t,i) => [
+                    t.task_id, catalog.find(a => a.id === t.agent_id)?.name ?? t.agent_id,
+                    t.source, t.group_id, fresh?.[i].status ?? t.status,
+                  ])) + "\n\nUse `/mc:result TASK_ID` to read a reply.",
+                );
+              }
+              if (lines.length || !/^[\w-]{1,256}$/.test(arg))
+                return await usageError("Use /mc:result TASK_ID");
+              const {status,rows,position,total} = await registry.inspect(arg,signal);
+              const text = filterCommandOutput(rows.map(m => m.content).join("\n\n"),24000);
+              return await done("`" + arg + "` · " + status +
+                (position ? " · " + position + " of " + total : "") +
+                (text ? "\n\n" + text : ""));
+            } catch (e) {
+              if (e instanceof InputError) return await usageError(e.message);
+              throw e;
+            } finally {
+              registry.close();
+            }
+          }
           if (cmd === "sync") {
             if (lines.length || !["", "all"].includes(arg))
               return await usageError("Use mc: sync [all]");

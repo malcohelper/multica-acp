@@ -211,8 +211,30 @@ export class API {
   }
 }
 
+export function queueState(
+  p: Awaited<ReturnType<API["pending"]>>,
+  task: string,
+) {
+  const waiting = p.queued_tasks ?? [];
+  const total = waiting.length + Number(Boolean(p.task_id));
+  const index = waiting.findIndex((t) => t.task_id === task);
+  const position =
+    p.task_id === task
+      ? 1
+      : index < 0
+        ? 0
+        : index + 1 + Number(Boolean(p.task_id));
+  const queued = position > 0 && (p.task_id !== task || p.status === "queued");
+  const label = !total
+    ? "Idle"
+    : queued
+      ? "Queued · " + position + " of " + total
+      : (p.status ?? "Pending") + " · " + waiting.length + " waiting";
+  return { queued, position, total, label };
+}
+
 const count = z.number().nonnegative();
-export async function usage(api: API, task: string, signal?: AbortSignal, detailed = false) {
+export async function taskUsage(api: API, task: string, signal?: AbortSignal) {
   const { usage } = await api.get(
     "tasks/" + id.parse(task) + "/usage",
     z.object({
@@ -229,6 +251,11 @@ export async function usage(api: API, task: string, signal?: AbortSignal, detail
     undefined,
     signal,
   );
+  return usage;
+}
+
+export async function usage(api: API, task: string, signal?: AbortSignal, detailed = false) {
+  const usage = await taskUsage(api, task, signal);
   if (detailed) return usage.map(u => metrics("Token usage · " + cell(u.model),
     tokenRows(u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens)
   )).join("\n\n");

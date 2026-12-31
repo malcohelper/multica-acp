@@ -1,0 +1,377 @@
+import { createHash, createHmac } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { API, home, MulticaError, queueState, type Message } from "./api.js";
+
+export class InputError extends Error {}
+type Ref = {
+  task: string;
+  agent: string;
+  chat: string;
+  group_id: string | null;
+};
+type Snapshot = {
+  status: string;
+  position?: number | null;
+  total?: number;
+  rows: Message[];
+};
+
+export function matchingReplies(history: Message[], task: string) {
+  return history.filter((m) => m.role === "assistant" && m.task_id === task);
+}
+
+type Filters = {
+  agent_id?: string;
+  group_id?: string;
+  status?: string;
+  source?: string;
+  offset: number;
+  limit: number;
+};
+type ListedTask = {
+  task_id: string;
+  agent_id: string;
+  group_id: string | null;
+  parent_task_id: string | null;
+  source: string;
+  status: string;
+  tracked_at: string | null;
+  checked_at: string | null;
+};
+
+export class TaskRegistry {
+  private readonly db = new DatabaseSync(join(home, "mcp.sqlite"));
+  private readonly scope: string;
+  constructor(private readonly api: API) {
+    this.scope = createHash("sha256")
+      .update(JSON.stringify([api.c.server, api.c.workspace, api.c.token]))
+      .digest("hex");
+    // Keep the original mappings readable, including during a rolling upgrade.
+    this.db.exec(`PRAGMA busy_timeout=3000;
+      CREATE TABLE IF NOT EXISTS tasks(scope TEXT,task TEXT,agent TEXT,chat TEXT,PRIMARY KEY(scope,task));
+      CREATE INDEX IF NOT EXISTS tasks_by_scope ON tasks(scope);
+      CREATE TABLE IF NOT EXISTS task_details(
+        scope TEXT,task TEXT,source TEXT DEFAULT 'mcp',group_id TEXT,parent TEXT,
+        status TEXT,tracked_at TEXT,checked_at TEXT,PRIMARY KEY(scope,task));
+      CREATE TABLE IF NOT EXISTS dispatches(
+        scope TEXT,request TEXT,digest TEXT,chat TEXT,task TEXT,message_id TEXT,
+        PRIMARY KEY(scope,request));`);
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  lookup(taskId: string) {
+    const ref = this.db
+      .prepare(
+        `SELECT task,agent,chat,group_id FROM tasks
+      LEFT JOIN task_details USING(scope,task) WHERE scope=? AND task=?`,
+      )
+      .get(this.scope, taskId) as Ref | undefined;
+    if (!ref)
+      throw new InputError("Unknown MCP task for this workspace and login.");
+    return ref;
+  }
+
+  list({ agent_id, group_id, status, source, offset, limit }: Filters) {
+    const conditions = ["scope=?"];
+    const args = [this.scope];
+    for (const [column, value] of [
+      ["agent", agent_id],
+      ["group_id", group_id],
+      ["COALESCE(source,'mcp')", source],
+    ]) {
+      if (value) {
+        conditions.push(column + "=?");
+        args.push(value);
+      }
+    }
+    if (status === "active")
+      conditions.push(
+        "COALESCE(status,'unknown') NOT IN ('completed','failed')",
+      );
+    else if (status) {
+      conditions.push("COALESCE(status,'unknown')=?");
+      args.push(status);
+    }
+    const tasks = this.db
+      .prepare(
+        `SELECT task AS task_id,agent AS agent_id,
+      group_id,parent AS parent_task_id,COALESCE(source,'mcp') AS source,
+      COALESCE(status,'unknown') AS status,tracked_at,checked_at FROM tasks
+      LEFT JOIN task_details USING(scope,task) WHERE ${conditions.join(" AND ")}
+      ORDER BY tasks.rowid DESC LIMIT ? OFFSET ?`,
+      )
+      .all(...args, limit + 1, offset) as ListedTask[];
+    return {
+      tasks: tasks.slice(0, limit),
+      next_offset: tasks.length > limit ? offset + limit : null,
+    };
+  }
+
+  private record(
+    ref: Ref,
+    source: "acp" | "mcp",
+    parent?: string,
+    request?: string,
+    messageId?: string,
+  ) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare(
+          "INSERT OR IGNORE INTO tasks(scope,task,agent,chat) VALUES(?,?,?,?)",
+        )
+        .run(this.scope, ref.task, ref.agent, ref.chat);
+      const existing = this.lookup(ref.task);
+      if (existing.chat !== ref.chat || existing.agent !== ref.agent)
+        throw new InputError("Task mapping conflict.");
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO task_details(scope,task,source,group_id,parent,status,tracked_at)
+          VALUES(?,?,?,?,?,?,?)`,
+        )
+        .run(
+          this.scope,
+          ref.task,
+          source,
+          ref.group_id,
+          parent ?? null,
+          source === "acp" ? "unknown" : "accepted",
+          new Date().toISOString(),
+        );
+      if (request)
+        this.db
+          .prepare(
+            "UPDATE dispatches SET task=?,message_id=? WHERE scope=? AND request=?",
+          )
+          .run(ref.task, messageId!, this.scope, request);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  track(ref: Ref) {
+    this.record(ref, "acp");
+  }
+
+  untrack(chat: string, task: string) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const deleted = this.db
+        .prepare(
+          `DELETE FROM tasks WHERE scope=? AND chat=? AND task=?
+        AND EXISTS(SELECT 1 FROM task_details d WHERE d.scope=tasks.scope AND d.task=tasks.task AND d.source='acp')`,
+        )
+        .run(this.scope, chat, task);
+      if (deleted.changes)
+        this.db
+          .prepare("DELETE FROM task_details WHERE scope=? AND task=?")
+          .run(this.scope, task);
+      this.db.exec("COMMIT");
+      return Boolean(deleted.changes);
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  async send(
+    agent: string,
+    message: string,
+    signal: AbortSignal,
+    options: {
+      follow_up_task_id?: string;
+      group_id?: string;
+      request_id?: string;
+    },
+  ) {
+    const parent = options.follow_up_task_id;
+    const prior = parent ? this.lookup(parent) : undefined;
+    if (prior && prior.agent !== agent)
+      throw new InputError("Follow-up agent mismatch.");
+    const group_id = options.group_id ?? prior?.group_id ?? null;
+    signal.throwIfAborted();
+    // Claim before creating a chat. Never hold a SQLite transaction over HTTP.
+    const request =
+      options.request_id &&
+      createHash("sha256").update(options.request_id).digest("hex");
+    if (request) {
+      const digest = createHmac("sha256", this.api.c.token)
+        .update(JSON.stringify([agent, message, parent, group_id]))
+        .digest("hex");
+      const claimed = this.db
+        .prepare(
+          "INSERT OR IGNORE INTO dispatches(scope,request,digest) VALUES(?,?,?)",
+        )
+        .run(this.scope, request, digest);
+      if (!claimed.changes) {
+        const saved = this.db
+          .prepare("SELECT * FROM dispatches WHERE scope=? AND request=?")
+          .get(this.scope, request)!;
+        if (saved.digest !== digest)
+          throw new InputError("request_id already used for a different task.");
+        if (!saved.task)
+          throw new InputError(
+            "Send in progress or delivery uncertain. Check Multica" +
+              (saved.chat ? " chat " + saved.chat : "") +
+              " before retrying.",
+          );
+        return {
+          task_id: saved.task,
+          message_id: saved.message_id,
+          chat_id: saved.chat,
+          agent_id: agent,
+          group_id,
+          status: "accepted",
+          replayed: true,
+        };
+      }
+    }
+    let chat = prior?.chat;
+    let posting = false;
+    try {
+      chat ??= (await this.api.create(agent, signal)).id;
+      if (request)
+        this.db
+          .prepare("UPDATE dispatches SET chat=? WHERE scope=? AND request=?")
+          .run(chat, this.scope, request);
+      signal.throwIfAborted();
+      posting = true;
+      const sent = await this.api.send(chat, message, signal);
+      this.record(
+        { task: sent.task_id, agent, chat, group_id },
+        "mcp",
+        parent,
+        request,
+        sent.message_id,
+      );
+      return {
+        ...sent,
+        chat_id: chat,
+        agent_id: agent,
+        group_id,
+        status: "accepted",
+      };
+    } catch (e) {
+      if (
+        !posting ||
+        (e instanceof MulticaError &&
+          e.status >= 400 &&
+          e.status < 500 &&
+          e.status !== 408)
+      ) {
+        if (request)
+          this.db
+            .prepare("DELETE FROM dispatches WHERE scope=? AND request=?")
+            .run(this.scope, request);
+        throw e;
+      }
+      throw new InputError(
+        "Delivery uncertain. Check Multica chat " + chat + " before retrying.",
+      );
+    }
+  }
+
+  private async inspectChat(
+    chat: string,
+    ids: string[],
+    signal: AbortSignal,
+    partial = false,
+  ) {
+    const pending = await this.api.pending(chat, signal);
+    const results = new Map<string, Snapshot>();
+    let history: Message[] | null | undefined;
+    for (const task of ids) {
+      const { position, total, queued } = queueState(pending, task);
+      let state: Snapshot;
+      if (position) {
+        state = {
+          status: queued ? "queued" : "running",
+          position: queued ? position : null,
+          total,
+          rows: [],
+        };
+      } else {
+        if (history === undefined) {
+          try {
+            history = await this.api.history(chat, signal);
+          } catch (e) {
+            if (!partial) throw e;
+            history = null;
+          }
+        }
+        if (history === null) {
+          results.set(task, { status: "unavailable", rows: [] });
+          continue;
+        }
+        const rows = matchingReplies(history, task);
+        state = {
+          status: rows.some((m) => m.failure_reason)
+            ? "failed"
+            : rows.length
+              ? "completed"
+              : "awaiting_reply",
+          rows,
+        };
+      }
+      this.db
+        .prepare(
+          `INSERT INTO task_details(scope,task,status,checked_at)
+        SELECT scope,task,?,? FROM tasks WHERE scope=? AND task=?
+        ON CONFLICT(scope,task) DO UPDATE SET status=excluded.status,checked_at=excluded.checked_at
+        WHERE task_details.status NOT IN ('completed','failed') OR excluded.status IN ('completed','failed')`,
+        )
+        .run(state.status, new Date().toISOString(), this.scope, task);
+      results.set(task, state);
+    }
+    return results;
+  }
+
+  async inspect(task: string, signal: AbortSignal) {
+    const { chat } = this.lookup(task);
+    return (await this.inspectChat(chat, [task], signal)).get(task)!;
+  }
+
+  async batch(ids: string[], signal: AbortSignal) {
+    const groups = new Map<string, string[]>();
+    const results = new Map<string, Omit<Snapshot, "rows">>();
+    for (const task of new Set(ids)) {
+      try {
+        const { chat } = this.lookup(task);
+        const group = groups.get(chat) ?? [];
+        group.push(task);
+        groups.set(chat, group);
+      } catch (e) {
+        if (!(e instanceof InputError)) throw e;
+        results.set(task, { status: "unknown" });
+      }
+    }
+    // Bound the whole refresh, even if several chats are offline.
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const chats = groups.entries();
+    const worker = async () => {
+      for (const [chat, tasks] of chats) {
+        signal.throwIfAborted();
+        try {
+          deadline.throwIfAborted();
+          const states = await this.inspectChat(chat, tasks, deadline, true);
+          signal.throwIfAborted();
+          for (const [task, { rows, ...state }] of states)
+            results.set(task, state);
+        } catch {
+          signal.throwIfAborted();
+          for (const task of tasks)
+            results.set(task, { status: "unavailable" });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, groups.size) }, worker));
+    signal.throwIfAborted();
+    return ids.map((task_id) => ({ task_id, ...results.get(task_id)! }));
+  }
+}

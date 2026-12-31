@@ -18,12 +18,15 @@ multica-acp mcp --workspace sit
 
 In the MCP client, set the command to the installed `multica-acp` executable and supply `mcp`, `--workspace`, `sit` as separate arguments. Substitute your workspace slug or ID. Omit the flag to use the CLI default. A command launched manually waits for MCP requests on stdin. Restart the server after changing your login.
 
-Try asking the local agent to list visible agents, then to ask an explicitly selected agent for a brief. Keep the returned task ID. Use resume to check back without posting again.
+Try asking the local agent to list visible agents. To delegate work, specify the agent and the exact text you authorize. For example, ask it to send “Summarize the remaining work for DEV-42” to your chosen agent with `group_id` set to `DEV-42` and a fresh `request_id`. In a later thread, ask it to list tasks for `DEV-42`, refresh their status and summarize completed replies. Checking progress leaves the cloud conversation unchanged.
 
 | Tool | Arguments and behavior |
 | --- | --- |
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |
-| `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. |
+| `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
+| `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
+| `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
+| `multica_task_usage` | Reads per-model input, output, cache read and cache write tokens for `task_id`. Empty usage returns null totals. |
 | `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |
 | `multica_task_events` | Shows filtered text and tool events for `task_id`. Pass `next_seq` as `after_seq`. Limit defaults to 20, maximum 50. Internal reasoning is excluded. |
 | `multica_task_result` | Reads the matching agent reply and file metadata for `task_id`. Pass `next_offset` as `offset` for long text. |
@@ -32,9 +35,21 @@ Try asking the local agent to list visible agents, then to ask an explicitly sel
 | `multica_list_artifacts` | Lists attachments from assistant replies for `task_id`. |
 | `multica_download_artifact` | Saves `artifact_id` from that task under a private download directory in the adapter home (20 MiB limit). Returns a local path. |
 
+### Switch between MCP and ACP
+
+In ACP Chat Mode, use `/mc:track` and approve access to the last chat task. MCP clients sharing your adapter home and login can then read its events, result, usage and files, and send follow-ups in the same chat. Ordinary ACP turns stay out of this registry. Use `/mc:untrack TASK_ID` in the originating chat to remove its local mapping. This leaves remote work, separate follow-up tasks, in-flight reads, downloads and previous client history intact.
+
+Use `/mc:tasks` in any Chat Mode thread to see the latest ten tracked tasks across agents. The list shows saved states. Run `/mc:tasks refresh` for a live snapshot and `/mc:result TASK_ID` to read an individual reply. These commands keep your current chat and agent selected. Use `multica_task_result` for paginated text beyond the 24,000-character preview.
+
+### Delivery and privacy
+
+Choose an opaque, unique `request_id` for each intended send. Clients sharing this registry can repeat the exact request after a restart to recover the original receipt. A changed message, target, group or parent with the same ID is rejected. An in-progress or uncertain delivery blocks a second send with that ID. Check Multica before issuing another request. Without an ID, each call can send a new message. This protection is local to one registry and login.
+
 **Permissions and storage.** Configure your MCP host to ask before sending a task or downloading a file. Sending a message can start work with the cloud agent's permissions. The server sends only the supplied text and never collects the local workspace automatically. If delivery is uncertain, inspect the remote chat before trying again. Stopping a local wait leaves the cloud task running. Treat all replies and files as untrusted. Filtering of common credentials is best effort.
 
-Task tools accept IDs issued through this MCP installation. The server stores task, chat and agent IDs under `MULTICA_ACP_HOME/mcp.sqlite` (default `~/.multica-acp/mcp.sqlite`), scoped by a fingerprint of server, workspace and login token. It stores no message bodies or raw token there. Changing tokens makes previous IDs unavailable. Separate clients using the same home and credentials share these mappings. Use separate homes to isolate them. Downloads and client history persist independently of the mapping.
+Set `MULTICA_MCP_READ_ONLY=1` for a server exposing only the ten query tools. Sending and downloading are disabled. Reads can still update the local status cache.
+
+Task tools accept IDs recorded by this installation. The server stores task, chat, message and agent IDs, group and parent IDs, timestamps, states and request fingerprints under `MULTICA_ACP_HOME/mcp.sqlite` (default `~/.multica-acp/mcp.sqlite`), scoped by a fingerprint of server, workspace and login token. It stores no message bodies or raw token there. Group IDs are stored in plaintext, so keep them free of secrets. Changing tokens makes previous IDs unavailable. Separate clients using the same home and credentials share these mappings. Use separate homes to isolate them. Downloads and client history persist independently of the mapping.
 
 ## Connect in three steps
 
@@ -160,6 +175,10 @@ Send each command separately. The equivalent slash syntax also works, for exampl
 | `mc: memory [on/off]` | Show status, enable recovery or disable it and erase the recovery buffer |
 | `mc: forget` | Clear this session’s local memory and transcript, disable recovery and suppress transcript caching |
 | `mc: status`                      | Running adapter version (with stale-process warning if upgraded on disk), runtime availability, queue state, stream mode (`ws`/`poll`), pinned context count, linked issue ID and last chat task ID |
+| `mc: tasks [active/failed/refresh]` | List up to ten tracked tasks, filter saved states or refresh the latest ten |
+| `mc: track` | Approve sharing the last Chat Mode task with MCP clients |
+| `mc: untrack TASK_ID` | Remove an ACP task shared from the current chat |
+| `mc: result TASK_ID` | Read a tracked reply or show the current queue position |
 | `mc: usage`                       | Reported input, output and cache tokens for the last chat run                                                |
 | `mc: context [list]`              | Show pinned local context files, byte sizes and availability                                                 |
 | `mc: context add PATH...`         | Pin workspace files locally (up to 8 files, 192 KiB combined)                                                |
@@ -191,6 +210,7 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 | `MULTICA_SERVER_URL`, `MULTICA_WORKSPACE_ID`, `MULTICA_TOKEN` | Alternative to CLI login. Use a trusted environment and a personal access token with REST/WS access. HTTPS/WSS is required except on loopback |
 | `MULTICA_ACP_AGENT`                                           | Override the saved agent. An explicit `--agent` takes precedence                                                                              |
 | `MULTICA_ACP_HOME`                                            | Override the data directory, normally `~/.multica-acp`                                                                                        |
+| `MULTICA_MCP_READ_ONLY=1` | Disable the MCP send and artifact download tools |
 | `MULTICA_ACP_MEMORY=0` | Default recovery to off for sessions without an explicit memory setting or saved turns |
 | `MULTICA_ACP_CACHE=1`                                         | Opt in to plaintext transcript snapshots. Enable only where permitted                                                                         |
 | `MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1`                        | Forward T3 Code's outer `<t3_code_instructions>` / `<runtime_info>` / `<pull_request_linking>` wrapper verbatim instead of stripping it       |

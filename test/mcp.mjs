@@ -9,11 +9,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers nine tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twelve tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
     let chats = 0,
+      pending = 0,
+      histories = 0,
+      uncertain = 0,
       sends = 0,
       done = false,
       downloads = 0;
@@ -44,6 +47,7 @@ test(
       if (url === "/api/chat/sessions/chat/messages") {
         if (req.method === "POST") {
           if (JSON.parse(body).content === "uncertain") {
+            uncertain++;
             res.statusCode = 503;
             return reply({ message: "HIDDEN" });
           }
@@ -51,6 +55,7 @@ test(
           assert.equal(JSON.parse(body).content, "authorized text");
           return reply({ task_id: "t" + sends, message_id: "m" + sends });
         }
+        histories++;
         return reply([
           {
             id: "another",
@@ -81,7 +86,28 @@ test(
             : []),
         ]);
       }
-      if (url === "/api/chat/sessions/chat/pending-task")
+      if (url === "/api/tasks/t1/usage")
+        return reply({
+          usage: [
+            {
+              model: "x",
+              input_tokens: 5,
+              output_tokens: 4,
+              cache_read_tokens: 100,
+              cache_write_tokens: 20,
+            },
+            {
+              model: "y",
+              input_tokens: 2,
+              output_tokens: 2,
+              cache_read_tokens: 50,
+              cache_write_tokens: 1,
+            },
+          ],
+        });
+      if (url === "/api/tasks/t2/usage") return reply({ usage: [] });
+      if (url === "/api/chat/sessions/chat/pending-task") {
+        pending++;
         return reply(
           done
             ? {}
@@ -91,6 +117,7 @@ test(
                 queued_tasks: [{ task_id: "t1" }],
               },
         );
+      }
       if (url.startsWith("/api/tasks/t1/messages"))
         return reply([
           { seq: 0, task_id: "t1", type: "thinking", content: "HIDDEN" },
@@ -141,7 +168,11 @@ test(
       server.close();
       rmSync(home, { recursive: true, force: true });
     });
-    async function connect(workspace = "sit", token = "fake") {
+    async function connect(
+      workspace = "sit",
+      token = "fake",
+      readOnly = false,
+    ) {
       const client = new Client({ name: "mcp-smoke", version: "1.0.0" });
       clients.push(client);
       await client.connect(
@@ -151,6 +182,7 @@ test(
           env: {
             MULTICA_SERVER_URL: "http://127.0.0.1:" + server.address().port,
             MULTICA_TOKEN: token,
+            MULTICA_MCP_READ_ONLY: readOnly ? "1" : "0",
             MULTICA_ACP_HOME: home,
             MULTICA_ACP_CONFIG: join(home, "none"),
             MULTICA_WORKSPACE_ID: "w",
@@ -161,7 +193,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 9);
+    assert.equal(tools.length, 12);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       2,
@@ -179,10 +211,18 @@ test(
     await call("send_task", { agent: "Other", message: "no" }, true);
     await call("send_task", { agent: "missing", message: "no" }, true);
     assert.equal(chats, 0);
-    const sent = await call("send_task", {
+    const request = {
       agent: "Demo",
       message: "authorized text",
-    });
+      request_id: "unique-key",
+      group_id: "project-1",
+    };
+    const sent = await call("send_task", request);
+    assert.equal(
+      (await call("list_tasks", { status: "active" })).tasks[0].status,
+      "accepted",
+    );
+    assert.deepEqual((await call("list_tasks", { agent_id: "b" })).tasks, []);
     assert.equal(sent.task_id, "t1");
     const task = { task_id: sent.task_id };
     const status = await call("task_status", task);
@@ -207,7 +247,24 @@ test(
     await client.close();
     done = true;
     client = await connect();
+    const replay = await call("send_task", request);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.task_id, sent.task_id);
+    await call("send_task", { ...request, message: "different" }, true);
+    assert.equal(chats, 1);
+    assert.equal(sends, 1);
+    assert.equal(
+      (await call("list_tasks", { status: "queued" })).tasks[0].task_id,
+      "t1",
+    );
     assert.equal((await call("resume_task", task)).status, "completed");
+    assert.deepEqual((await call("task_usage", task)).totals, {
+      input_tokens: 7,
+      output_tokens: 6,
+      cache_read_tokens: 150,
+      cache_write_tokens: 21,
+    });
+    await call("task_usage", { task_id: "unknown" }, true);
     assert.equal((await call("task_result", task)).text, "done\n[redacted]");
     assert.equal((await call("list_artifacts", task)).artifacts.length, 1);
     await call("download_artifact", { ...task, artifact_id: "foreign" }, true);
@@ -231,6 +288,33 @@ test(
     });
     assert.equal(chats, 1);
     assert.equal(sends, 2);
+    pending = histories = 0;
+    const batch = await call("batch_status", {
+      task_ids: ["t2", "unknown", "t1", "t2"],
+    });
+    assert.deepEqual(
+      batch.tasks.map((t) => t.status),
+      ["failed", "unknown", "completed", "failed"],
+    );
+    assert.equal(pending, 1);
+    assert.equal(histories, 1);
+    assert.doesNotMatch(JSON.stringify(batch), /redacted|content|rows/);
+    await call("batch_status", { task_ids: Array(21).fill("t1") }, true);
+    const page = await call("list_tasks", { group_id: "project-1", limit: 1 });
+    assert.equal(page.next_offset, 1);
+    assert.equal(page.tasks[0].parent_task_id, "t1");
+    assert.equal(page.tasks[0].source, "mcp");
+    assert.equal(page.tasks[0].status, "failed");
+    assert.ok(page.tasks[0].checked_at);
+    assert.equal(
+      (await call("list_tasks", { offset: page.next_offset })).tasks[0].task_id,
+      "t1",
+    );
+    assert.equal(
+      (await call("list_tasks", { status: "active" })).tasks.length,
+      0,
+    );
+    assert.equal((await call("task_usage", { task_id: "t2" })).totals, null);
     assert.equal(
       (await call("task_result", { task_id: "t2" })).status,
       "failed",
@@ -239,7 +323,12 @@ test(
       (
         await call(
           "send_task",
-          { agent: "a", message: "uncertain", follow_up_task_id: "t1" },
+          {
+            agent: "a",
+            message: "uncertain",
+            follow_up_task_id: "t1",
+            request_id: "uncertain-key",
+          },
           true,
         )
       ).error,
@@ -248,19 +337,41 @@ test(
     await call("get_issue", { issue: "../bad" }, true);
     await call("task_events", { ...task, limit: 51 }, true);
     await call("resume_task", { ...task, wait_seconds: 21 }, true);
+    client = await connect();
+    await call(
+      "send_task",
+      {
+        agent: "a",
+        message: "uncertain",
+        follow_up_task_id: "t1",
+        request_id: "uncertain-key",
+      },
+      true,
+    );
+    assert.equal(uncertain, 1);
+    client = await connect("sit", "fake", true);
+    const ro = (await client.listTools()).tools;
+    assert.equal(ro.length, 10);
+    assert.ok(ro.every((t) => t.annotations.readOnlyHint));
+    await call("send_task", request, true);
+    await call("download_artifact", { ...task, artifact_id: "f" }, true);
+    assert.equal(downloads, 1);
+    assert.equal((await call("list_tasks")).tasks.length, 2);
     client = await connect("other");
+    assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
       (await call("task_status", task, true)).error,
       /Unknown MCP task/,
     );
     client = await connect("sit", "different");
+    assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
       (await call("task_status", task, true)).error,
       /Unknown MCP task/,
     );
     assert.doesNotMatch(
       readFileSync(join(home, "mcp.sqlite"), "latin1"),
-      /authorized text|HIDDEN|fake/,
+      /authorized text|HIDDEN|fake|unique-key|uncertain-key/,
     );
   },
 );
