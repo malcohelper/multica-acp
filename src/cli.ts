@@ -53,7 +53,7 @@ import {
   resolveWorkspaceId,
   sortAgents,
 } from "./models.js";
-const VERSION = "0.8.3";
+const VERSION = "0.8.4";
 function commandHelp(issue: boolean) {
   return [
     issue ? "### Issue Mode commands" : "### Slash commands · Chat Mode", "",
@@ -1156,7 +1156,7 @@ async function main() {
 
         try {
           let idle = 0;
-          let queuedSince: number | undefined;
+          let lastQueueLabel = "";
           for (let i = 0; ; i++) {
             const wsConnected = realtime.status() === "connected";
             const delay = wsConnected ? 10_000 : Math.min(1000 + i * 500, 5000);
@@ -1198,22 +1198,12 @@ async function main() {
                 }
               }
               const queue = queueState(pending, sent.task_id);
-              if (queue.queued) {
-                if (queuedSince === undefined) {
-                  queuedSince = Date.now();
-                  await think("[Multica] " + queue.label + "\n");
-                }
-                // File-edit turns need the live snapshot to prepare a patch.
-                if (!sharedFiles.length && (queue.position > 1 || Date.now() - queuedSince >= 30_000)) {
-                  await emitChain;
-                  return await done(
-                    "⏳ **" + queue.label + "** · " + cell(agent.name) +
-                    "\n\nMultica has accepted this message. T3 stopped waiting. Do not resend it." +
-                    "\n\nUse `/mc:status` to check the queue and `/mc:sync` to fetch replies.",
-                  );
-                }
-              } else {
-                queuedSince = undefined;
+              if (queue.queued && lastQueueLabel !== queue.label) {
+                lastQueueLabel = queue.label;
+                await think("[Multica] " + queue.label + " · Waiting for the reply automatically.\n");
+              } else if (!queue.queued && lastQueueLabel) {
+                lastQueueLabel = "";
+                await think("[Multica] Running\n");
               }
               continue;
             }
@@ -1299,7 +1289,7 @@ async function main() {
         if (signal.aborted)
           throw new acp.RequestError(
             -32000,
-            "Timed out. Check Multica before retrying.",
+            "Timed out. Remote work may continue. Use /mc:sync before retrying.",
           );
         throw e;
       } finally {

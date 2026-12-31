@@ -39,7 +39,7 @@ Start a thread with your Multica workspace provider, pick any agent from T3's mo
 - **One provider per workspace:** Enter `serve`, `--workspace` and the workspace slug, ID or exact name as **three separate arguments**. All visible agents in that workspace appear automatically in the model picker, and switching agents mid-thread keeps separate remote chats per agent. Exit Issue Mode (`/mc:chat`) before switching agents.
 - If the desktop app cannot find the command, use the absolute path from `command -v multica-acp` on macOS/Linux or `where.exe multica-acp` on Windows.
 - Run `multica-acp workspaces` to list accessible workspaces, `multica-acp agents [--workspace ...]` for visible agents, and `multica-acp doctor [--workspace ...]` to test access without sending a message. Visibility alone does not guarantee invocation rights.
-- Chat Mode returns control immediately when a message is behind another run, or after about 30 seconds at the front of the queue. Use `/mc:status` for position and `/mc:sync` for replies. Do not resend. File-edit turns keep waiting to preserve the patch snapshot. Local cancellation, disconnects and the 30-minute timeout stop waiting only. Check the remote chat before retrying.
+- Chat Mode keeps the ACP turn open while queued and delivers the matching reply automatically via WebSocket events and polling. T3 can queue a follow-up for the next turn. Stopping locally, disconnecting or reaching the 30-minute timeout may leave remote work running. Use `/mc:sync` before resending.
 
 </details>
 

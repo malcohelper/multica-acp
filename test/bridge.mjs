@@ -780,11 +780,11 @@ function testRecovery(enabled) {
 }
 
 test(
-  "creates remote chat lazily so empty probes and local commands create zero chats",
-  { timeout: 15000 },
+  "creates remote chat lazily so empty probes and local commands create zero chats and queued replies arrive automatically",
+  { timeout: 30000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "multica-lazy-"));
-    let created = 0, queued = false, finished = false, posts = 0;
+    let created = 0, queued = false, finished = false, posts = 0, checks = 0;
     const server = createServer(async (req, res) => {
       if (req.url?.startsWith("/ws?")) {
         res.statusCode = 404;
@@ -801,9 +801,17 @@ test(
       const m = req.url?.match(/^\/api\/chat\/sessions\/([\w-]+)\/(.+)$/);
       assert.ok(m, `unexpected URL: ${req.url}`);
       const [, cid, rest] = m;
-      if (rest === "pending-task") return reply(queued ? {
-        task_id: "first", status: "running", queued_tasks: [{task_id: "second"}],
-      } : {});
+      if (rest === "pending-task") {
+        if (!queued) return reply({});
+        if (++checks === 1) return reply({
+          task_id: "first", status: "running", queued_tasks: [{task_id: "second"}],
+        });
+        if (checks === 2) return reply({task_id:"second", status:"queued"});
+        if (checks === 3) return reply({task_id:"second", status:"running"});
+        queued = false;
+        finished = true;
+        return reply({});
+      }
       if (rest === "messages" && req.method === "POST" && queued) {
         posts++;
         return reply({task_id:"second", message_id:"mine"});
@@ -923,14 +931,11 @@ test(
     assert.equal(created, 1);
     assert.match((await ask(b, "again")).updates.join(""), /ok from lazy-1/);
     queued = true;
-    assert.match((await ask(b, "local request")).updates.join(""), /Queued · 2 of 2/);
-    assert.match((await ask(b, "/mc:status")).updates.join(""), /Queued · 2 of 2/);
-    queued = false;
-    finished = true;
+    const automatic = (await ask(b, "local request")).updates.join("");
+    assert.equal(automatic, "delayed answer");
+    assert.equal(checks, 4);
     const synced = (await ask(b, "/mc:sync")).updates.join("");
-    assert.match(synced, /delayed answer/);
-    assert.doesNotMatch(synced, /local request/);
-    assert.doesNotMatch((await ask(b, "/mc:sync")).updates.join(""), /delayed answer/);
+    assert.doesNotMatch(synced, /local request|delayed answer/);
     assert.equal(posts, 1);
     assert.equal(created, 1);
   },
