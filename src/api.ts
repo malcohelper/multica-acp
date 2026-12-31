@@ -1,3 +1,4 @@
+import {cell, metrics, table, tokenRows} from "./markdown.js";
 import { RequestError } from "@agentclientprotocol/sdk";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -211,7 +212,7 @@ export class API {
 }
 
 const count = z.number().nonnegative();
-export async function usage(api: API, task: string, signal?: AbortSignal) {
+export async function usage(api: API, task: string, signal?: AbortSignal, detailed = false) {
   const { usage } = await api.get(
     "tasks/" + id.parse(task) + "/usage",
     z.object({
@@ -228,6 +229,9 @@ export async function usage(api: API, task: string, signal?: AbortSignal) {
     undefined,
     signal,
   );
+  if (detailed) return usage.map(u => metrics("Token usage · " + cell(u.model),
+    tokenRows(u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens)
+  )).join("\n\n");
   return usage
     .map((u) =>
       [
@@ -309,17 +313,11 @@ export async function report(api: API, key: string, signal: AbortSignal) {
     signal,
   );
   return [
-    item.identifier + " · " + item.status + " · " + item.title,
-    "Issue tokens · input " +
-      u.total_input_tokens +
-      " · output " +
-      u.total_output_tokens +
-      " · cache read " +
-      u.total_cache_read_tokens +
-      " · cache write " +
-      u.total_cache_write_tokens +
-      " · unreported runs " +
-      u.unreported_task_count,
-    ...runs.slice(0, 10).map((r) => r.id + " · " + r.status),
+    "### " + cell(item.identifier) + " · " + cell(item.status) + "\n\n" + cell(item.title),
+    metrics("Issue tokens", [
+      ...tokenRows(u.total_input_tokens, u.total_output_tokens, u.total_cache_read_tokens, u.total_cache_write_tokens),
+      ["Unreported runs", u.unreported_task_count],
+    ]),
+    runs.length ? table(["Run", "Status"], runs.slice(0, 10).map(r => [r.id, r.status])) : "No runs yet.",
   ].join("\n\n");
 }
