@@ -978,3 +978,7 @@ footer span {
     display: none;
   }
 }
+#cloud-local { padding-block: clamp(3rem, 7vw, 6rem); }
+#cloud-local .shell { margin: 1rem 0; max-width: 100%; }
+#cloud-local .shell code { white-space: normal; overflow-wrap: anywhere; }
+#cloud-local .detail-body p { overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 
@@ -45,6 +46,10 @@ try {
       await page.screenshot({ path: "public/overview.jpg", quality: 95 });
       await page.setViewportSize({ width, height: 840 });
     }
+    const version = "v" + JSON.parse(readFileSync("../package.json", "utf8")).version;
+    assert.equal(await page.locator(".release span").innerText(), version);
+    assert.ok((await page.locator(".release").getAttribute("href")).endsWith("/" + version));
+    assert.match(await page.locator("#cloud-local").innerText(), /17 MCP TOOLS/i);
     await page.locator(".install button").click();
     await page
       .locator(".install button")
@@ -99,7 +104,7 @@ try {
       await page.locator("#commands").evaluate((el) => el.open),
       true,
     );
-    assert.equal(await page.locator("tbody tr").count(), 20);
+    assert.equal(await page.locator("tbody tr").count(), 27);
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth,

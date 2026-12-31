@@ -1,8 +1,15 @@
-# multica-acp
+# multica-acp · [v0.10.0](https://github.com/malcohelper/multica-acp/releases/tag/v0.10.0)
 
 [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
 
-Chat with your existing Multica agent inside T3 Code or any ACP v1 editor. Stream replies over WebSocket (with polling fallback), keep a thread open across restarts, share multiple local files, review unified diffs and check usage without leaving the editor.
+Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
+
+### New in 0.10.0
+
+- **17 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
+- **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
+- **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
 
 [Interactive overview](https://malcohelper.github.io/multica-acp/#features) · [Feature details](https://malcohelper.github.io/multica-acp/#details) · [npm](https://www.npmjs.com/package/multica-acp) · [Releases](https://github.com/malcohelper/multica-acp/releases) · [Privacy](#privacy-and-permissions)
 
