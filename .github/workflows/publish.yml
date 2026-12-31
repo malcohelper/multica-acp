@@ -1,0 +1,74 @@
+name: Publish npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # Validate and pack only. Never publish from a manual run.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify source and stable version
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=$(node -p 'require("./package.json").version')
+          test "$(node -p 'require("./package.json").name')" = multica-acp
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            test "$GITHUB_REF" = "refs/tags/v$version"
+          fi
+      - run: npm ci
+      - run: npm pack
+      - name: Check tarball
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/smoke" ./multica-acp-*.tgz
+          test "$("$RUNNER_TEMP/smoke/node_modules/.bin/multica-acp" --version)" = "$(node -p 'require("./package.json").version')"
+          npm publish ./multica-acp-*.tgz --ignore-scripts --access public --dry-run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package
+          path: multica-acp-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-package
+      - run: npm publish "./multica-acp-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --provenance --access public --registry=https://registry.npmjs.org/

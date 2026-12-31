@@ -13,7 +13,10 @@
     "node": ">=22.13"
   },
   "license": "MIT",
-  "repository": "github:malcohelper/multica-acp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/malcohelper/multica-acp.git"
+  },
   "keywords": [
     "acp",
     "multica",

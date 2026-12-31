@@ -186,3 +186,11 @@ Tests run against loopback HTTP and WebSocket mocks. The adapter targets Multica
 The [homepage](https://malcohelper.github.io/multica-acp/) uses Three.js, Remotion Player and Motion. Run `cd website && npm ci && npm run build` and commit the generated `docs/` directory for GitHub Pages. Run `node check.mjs` from that directory with `CHROME_PATH` set to a Chromium executable and `OUT` set to a screenshot directory.
 
 Independent project · [MIT](LICENSE)
+
+## Releasing to npm
+
+1. Update the package and CLI versions together. Open a pull request against `main` and merge once all required checks pass.
+2. Publish a stable GitHub Release with a tag matching the package version, such as `v1.2.3`, on a commit from `main`. Pushing a tag alone does not publish.
+3. [Publish npm](https://github.com/malcohelper/multica-acp/actions/workflows/publish.yml) runs CI, checks the tag and commit, verifies the packed CLI and publishes the tested tarball with provenance through npm Trusted Publishing. Only the publish job receives OIDC permissions. No npm token is stored in GitHub.
+
+A manual workflow run validates and packs without publishing. Draft releases and prereleases do not publish to npm.
