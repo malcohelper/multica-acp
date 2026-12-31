@@ -1,3 +1,4 @@
+import { callId, TaskTools } from "./task-events.js";
 import {metrics} from "./markdown.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -11,6 +12,7 @@ import {
   report,
   MulticaError,
   chunks,
+  resumeChunks,
   type TaskChunk,
 } from "./api.js";
 import { fail } from "./workspace.js";
@@ -211,7 +213,7 @@ export function formatToolCall(
 ): acp.ToolCall {
   const rawToolName = event.tool || "Tool";
   const toolName = sanitizeLine(rawToolName, 64);
-  const toolCallId = event.call_id || `${taskId}:${event.seq}`;
+  const toolCallId = callId(event, taskId);
   const kind = mapToolKind(toolName);
   const input = asRecord(event.input);
   let title = toolName;
@@ -416,17 +418,10 @@ function filterCommandOutput(value: string, limit = MAX_TOOL_TEXT_CHARS) {
 export function formatToolResult(
   taskId: string,
   event: TaskChunk,
-  openCalls: Map<string, string>,
 ): acp.ToolCallUpdate | null {
-  const toolCallId =
-    event.call_id ||
-    (event.tool ? openCalls.get(event.tool) : undefined) ||
-    Array.from(openCalls.values()).at(-1);
+  if (event.task_id && event.task_id !== taskId) return null;
+  const toolCallId = event.call_id;
   if (!toolCallId) return null;
-
-  for (const [k, v] of openCalls.entries()) {
-    if (v === toolCallId) openCalls.delete(k);
-  }
 
   const data = asRecord(event.output);
   const stdout = event.stdout ?? data?.stdout;
@@ -730,7 +725,8 @@ export function issueMode(
       wakeResolve = null;
       fn?.();
     };
-    const openCalls = new Map<string, string>();
+    const tools = new TaskTools();
+    let restoring = b.seq >= 0;
     const emittedTexts: string[] = [];
 
     const waitNext = async (ms: number) => {
@@ -759,11 +755,10 @@ export function issueMode(
       if (e.type === "thinking" || e.type === "reasoning") {
         if (e.content) await think(e.content + "\n");
       } else if (e.type === "tool_use") {
-        const call = formatToolCall(taskId, e);
-        openCalls.set(call.name || call.toolCallId, call.toolCallId);
-        await toolCall(call);
+        if (tools.start(e)) await toolCall(formatToolCall(taskId, e));
       } else if (e.type === "tool_result") {
-        const update = formatToolResult(taskId, e, openCalls);
+        const matched = tools.finish(e);
+        const update = matched && formatToolResult(taskId, matched);
         if (update) await toolUpdate(update);
       } else if (e.type === "text" && e.content) {
         emittedTexts.push(e.content);
@@ -818,21 +813,37 @@ export function issueMode(
             await think(`[${b.label} · ${r.id}] ${r.status}\n`);
             last = r.status;
           }
-          const events = await chunks(api, r.id, b.seq, signal);
+          const events = restoring
+            ? await resumeChunks(api, r.id, b.seq, signal)
+            : await chunks(api, r.id, b.seq, signal);
+          if (restoring) {
+            emittedTexts.push(tools.restore(events, b.seq));
+            for (const start of tools.open.values())
+              await toolCall(formatToolCall(r.id, start));
+            restoring = false;
+          }
           for (const e of events) {
+            signal.throwIfAborted();
             await processEvent(r.id, e);
           }
           if (terminal.has(r.status)) {
             // Close any still-open tool calls cleanly on terminal status.
-            for (const callId of openCalls.values()) {
+            for (const callId of tools.open.keys()) {
               await toolUpdate({
                 toolCallId: callId,
-                status: r.status === "completed" || r.status === "succeeded"
-                  ? "completed"
-                  : "failed",
+                status: "failed",
+                content: [
+                  {
+                    type: "content",
+                    content: {
+                      type: "text",
+                      text: "Run ended without a result for this tool.",
+                    },
+                  },
+                ],
               });
             }
-            openCalls.clear();
+            tools.open.clear();
             const replies = (await comments()).filter(
               (c) => c.source_task_id === r.id && c.author_id === agent.id,
             );

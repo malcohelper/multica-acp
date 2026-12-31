@@ -275,6 +275,23 @@ export async function chunks(
     .filter((r) => r.task_id === task && r.seq > seq)
     .sort((a, b) => a.seq - b.seq);
 }
+// A resume needs the prefix, even if the endpoint returns it in pages.
+// chunks() filters out repeated rows, so an empty page also stops a stalled read.
+export async function resumeChunks(
+  api: API,
+  task: string,
+  cursor: number,
+  signal: AbortSignal,
+) {
+  const rows = await chunks(api, task, -1, signal);
+  while (rows.length && rows[rows.length - 1].seq <= cursor) {
+    const page = await chunks(api, task, rows[rows.length - 1].seq, signal);
+    if (!page.length) break;
+    for (const row of page) rows.push(row);
+  }
+  return rows;
+}
+
 export async function issue(api: API, key: string, signal: AbortSignal) {
   if (!/^[\w-]+$/.test(key))
     throw new RequestError(-32000, "Specify an issue key or UUID");
