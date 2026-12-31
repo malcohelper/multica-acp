@@ -35,7 +35,7 @@ import { sessionMemory } from "./memory.js";
 
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
-import { issueMode } from "./issue-mode.js";
+import { formatToolCall, formatToolResult, issueMode } from "./issue-mode.js";
 import { cell, metrics, table } from "./markdown.js";
 import { commandsForMode, normalizeCommand } from "./commands.js";
 import {
@@ -53,7 +53,7 @@ import {
   resolveWorkspaceId,
   sortAgents,
 } from "./models.js";
-const VERSION = "0.8.4";
+const VERSION = "0.8.5";
 function commandHelp(issue: boolean) {
   return [
     issue ? "### Issue Mode commands" : "### Slash commands · Chat Mode", "",
@@ -1101,7 +1101,6 @@ async function main() {
         );
         let seq = -1,
           live = "",
-          streamOK = true,
           pendingWake = false,
           emitChain = Promise.resolve(),
           wakeNow: (() => void) | undefined;
@@ -1112,14 +1111,48 @@ async function main() {
           wakeNow = undefined;
           fn?.();
         };
+        // WebSocket and HTTP may deliver the same call. Track tools separately
+        // from text so a later text delta cannot hide an earlier command.
+        const seenTools = new Set<number>();
+        const openTools = new Map<string, string>();
+        const processTool = (ev: import("./api.js").TaskChunk) => {
+          if (ev.task_id !== sent.task_id || seenTools.has(ev.seq)) return;
+          if (ev.type === "tool_use") {
+            const call = formatToolCall(sent.task_id, ev);
+            seenTools.add(ev.seq);
+            openTools.set(call.toolCallId, ev.tool || "");
+            // Multica paths belong to the remote runtime.
+            delete call.locations;
+            emitChain = emitChain.then(() => toolCall(call)).catch(() => {});
+          } else if (ev.type === "tool_result") {
+            const id = ev.call_id || [...openTools].find(([, name]) => !ev.tool || ev.tool === name)?.[0];
+            if (!id || !openTools.has(id)) return;
+            const update = formatToolResult(sent.task_id, { ...ev, call_id: id }, new Map());
+            if (!update) return;
+            seenTools.add(ev.seq);
+            openTools.delete(id);
+            emitChain = emitChain.then(() => toolUpdate(update)).catch(() => {});
+          }
+        };
+        const streamText = (chunkSeq: number, text: string) => {
+          if (chunkSeq <= seq) return;
+          seq = chunkSeq;
+          live += text;
+          emitChain = emitChain.then(() => say(text)).catch(() => {});
+        };
+        let httpSeq = -1;
+        const readEvents = async () => {
+          const events = await chunks(api, sent.task_id, httpSeq, signal).catch(() => {
+            signal.throwIfAborted();
+            return [];
+          });
+          if (events.length) httpSeq = events[events.length - 1].seq;
+          return events;
+        };
         const unwatch = realtime.watch(sent.task_id, {
           sessionId: activeRemote,
-          onText(chunkSeq, text) {
-            if (chunkSeq <= seq) return;
-            seq = chunkSeq;
-            live += text;
-            emitChain = emitChain.then(() => say(text)).catch(() => {});
-          },
+          onEvent: processTool,
+          onText: streamText,
           onSignal() {
             notifyWake();
           },
@@ -1171,30 +1204,10 @@ async function main() {
               pending.task_id === sent.task_id ||
               pending.queued_tasks?.some((t) => t.task_id === sent.task_id)
             ) {
-              if (
-                !wsConnected &&
-                streamOK &&
-                pending.task_id === sent.task_id &&
-                pending.status !== "queued"
-              ) {
-                const events = await chunks(
-                  api,
-                  sent.task_id,
-                  seq,
-                  signal,
-                ).catch(() => {
-                  streamOK = false;
-                  return [];
-                });
-                for (const ev of events) {
-                  if (ev.seq <= seq) continue;
-                  seq = ev.seq;
-                  if (ev.type === "text" && ev.content) {
-                    live += ev.content;
-                    emitChain = emitChain
-                      .then(() => say(ev.content!))
-                      .catch(() => {});
-                  }
+              if (pending.task_id === sent.task_id && pending.status !== "queued") {
+                for (const ev of await readEvents()) {
+                  processTool(ev);
+                  if (ev.type === "text" && ev.content) streamText(ev.seq, ev.content);
                 }
               }
               const queue = queueState(pending, sent.task_id);
@@ -1223,6 +1236,9 @@ async function main() {
                 "No matching reply. Check this chat in Multica before retrying.",
               );
             }
+            const finalEvents = await readEvents();
+            for (const ev of finalEvents) processTool(ev);
+            await emitChain;
             for (const m of replies) {
               if (m.failure_reason)
                 throw new acp.RequestError(
@@ -1233,11 +1249,8 @@ async function main() {
             const answer = replies.map((m) => m.content).join("\n\n");
             if (!sharedFiles.length && !uploads.length && standalone)
               memory.remember(sessionId, content, answer);
-            if (!live && streamOK) {
-              const events = await chunks(api, sent.task_id, seq, signal).catch(
-                () => [],
-              );
-              const texts = events
+            if (!live) {
+              const texts = finalEvents
                 .filter((e) => e.type === "text" && e.content)
                 .map((e) => e.content!);
               if (texts.join("") === answer)
@@ -1276,6 +1289,12 @@ async function main() {
         } finally {
           unwatch();
           await emitChain;
+          for (const toolCallId of openTools.keys()) {
+            await toolUpdate({
+              toolCallId, status: "failed",
+              content: [{ type: "content", content: { type: "text", text: "Tracking ended without a remote result." } }],
+            }).catch(() => {});
+          }
         }
       } catch (e) {
         commandFailed = true;

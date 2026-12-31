@@ -116,7 +116,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function formatToolCall(
+export function formatToolCall(
   taskId: string,
   event: TaskChunk,
 ): acp.ToolCall {
@@ -183,7 +183,7 @@ function formatToolCall(
   };
 }
 
-function formatToolResult(
+export function formatToolResult(
   taskId: string,
   event: TaskChunk,
   openCalls: Map<string, string>,
@@ -204,9 +204,9 @@ function formatToolResult(
       : typeof event.content === "string"
         ? event.content
         : "";
-  const exitMatch = rawOut.match(/Exit code (\d+)/i);
+  const exitMatch = rawOut.match(/^Exit code[: ]+(-?\d+)/im);
   const exitCode = exitMatch ? Number(exitMatch[1]) : 0;
-  const failed = exitCode > 0;
+  const failed = exitCode !== 0;
   const summary = failed
     ? `Failed (exit code ${exitCode})${event.output_truncated ? " · output truncated" : ""}`
     : `Completed${event.output_truncated ? " · output truncated" : ""}`;
@@ -214,6 +214,7 @@ function formatToolResult(
   return {
     toolCallId,
     status: failed ? "failed" : "completed",
+    ...(exitMatch ? { rawOutput: { exitCode } } : {}),
     content: [
       {
         type: "content",

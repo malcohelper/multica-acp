@@ -201,9 +201,11 @@ test(
             },
           ],
         });
-      if (req.url === "/api/tasks/run/messages")
+      if (req.url?.startsWith("/api/tasks/run/messages"))
         return reply([
+          { task_id: "run", seq: 0, type: "tool_use", tool: "Bash", call_id: "remote-1", input: {command:"git status -sb"} },
           { task_id: "run", seq: 1, type: "thinking", content: "hidden" },
+          ...(req.url.includes("since=") ? [{task_id:"run",seq:3,type:"tool_result",call_id:"remote-1",tool:"Bash",output:"Exit code 0\nPRIVATE_OUTPUT"}] : []),
           { task_id: "run", seq: 2, type: "text", content: "ans" },
           { task_id: "run", seq: 2, type: "text", content: "ans" },
         ]);
@@ -360,8 +362,13 @@ test(
     const opts = { cwd: home, mcpServers: [] };
     const { sessionId } = (await a.call("session/new", opts)).result;
     const prompt = (text) => ({ sessionId, prompt: [{ type: "text", text }] });
+    const chat = await a.call("session/prompt", prompt("hello"));
+    assert.deepEqual(chat.toolEvents.map(e => e.status), ["in_progress", "completed"]);
+    assert.equal(chat.toolEvents[0].rawInput.command, "git status -sb");
+    assert.equal(chat.toolEvents[1].rawOutput.exitCode, 0);
+    assert.doesNotMatch(JSON.stringify(chat.toolEvents), /PRIVATE_OUTPUT|hidden/);
     assert.deepEqual(
-      (await a.call("session/prompt", prompt("hello"))).updates,
+      chat.updates,
       [
         "ans",
         "wer",
