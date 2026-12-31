@@ -3,9 +3,8 @@ import * as acp from "@agentclientprotocol/sdk";
 import { Readable, Writable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createInterface } from "node:readline/promises";
 import {
   snapshot,
   snapshots,
@@ -23,8 +22,10 @@ import {
   issue,
   report,
   API,
+  config,
   MulticaError,
   home,
+  type Agent,
   type Message,
 } from "./api.js";
 import { RealtimeClient } from "./realtime.js";
@@ -35,33 +36,48 @@ import { sessionMemory } from "./memory.js";
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
 import { issueMode } from "./issue-mode.js";
-const VERSION = "0.7.3";
+import { commandsForMode, normalizeCommand } from "./commands.js";
+import {
+  MODEL_CONFIG_ID,
+  buildModelConfigOptions,
+  parseCliArgs,
+  pickDefaultAgent,
+  resolveInitialAgent,
+  resolveWorkspaceId,
+  sortAgents,
+} from "./models.js";
+const VERSION = "0.8.0";
 const HELP_COMMANDS =
-  "/mc issue KEY · /mc resume · /mc steer TEXT · /mc cancel · /mc chat · /mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
+  "Slash commands (/mc:<cmd>, /mc <cmd>, or mc: <cmd>):\n/mc:issue KEY · /mc:resume · /mc:steer TEXT · /mc:cancel · /mc:chat · /mc:status · /mc:sync [all] · /mc:files · /mc:download ID · /mc:handoff [status|preview|compact|on|off] · /mc:memory [on|off] · /mc:forget · /mc:usage · /mc:context [add|rm|clear PATH...] · /mc:file [PATH...] (instruction on next line) · /mc:review · /mc:apply · /mc:link KEY · /mc:runs · /mc:post TASK · /mc:unlink";
 
 async function main() {
-  const [command = "serve", flag, value] = process.argv.slice(2);
+  const parsed = parseCliArgs(process.argv.slice(2));
+  const { command } = parsed;
   if (command === "--version") {
     console.log(VERSION);
     return;
   }
   if (["--help", "-h", "help"].includes(command)) {
     console.log(
-      "multica-acp agents | setup [--agent ID_OR_NAME] | doctor | serve [--agent ID_OR_NAME]\nUses Multica CLI credentials. Chat is the default. Use /mc issue KEY for visible issue comments.",
+      "multica-acp workspaces | agents [--workspace ID_OR_SLUG] | doctor [--workspace ID_OR_SLUG] | serve [--workspace ID_OR_SLUG]\nUses Multica CLI credentials. One workspace = one ACP provider; every visible agent in that workspace appears as a selectable model. Chat is the default. Use /mc:issue KEY for visible issue comments.",
     );
     return;
   }
-  if (
-    !["serve", "agents", "doctor", "setup"].includes(command) ||
-    (flag && (flag !== "--agent" || !value)) ||
-    process.argv.length > 5
-  )
-    throw new acp.RequestError(-32000, "Invalid command. See --help");
-  const api = new API();
+  if (command === "workspaces") {
+    const api = new API(config({ requireWorkspace: false }));
+    for (const w of await api.workspaces())
+      console.log(w.id, JSON.stringify(w.slug ?? ""), JSON.stringify(w.name));
+    return;
+  }
+  let workspaceId = parsed.workspace;
+  if (workspaceId) {
+    const bootstrap = new API(config({ requireWorkspace: false }));
+    workspaceId = (await resolveWorkspaceId(bootstrap, workspaceId)).id;
+  }
+  const api = new API(config({ workspace: workspaceId }));
   const scope = JSON.stringify([api.c.server, api.c.workspace]);
-  const file = join(home, "agent.json");
   if (command !== "serve") {
-    const agents = await api.agents();
+    const agents = sortAgents(await api.agents());
     if (command === "doctor") {
       console.log("Connected. Visible agents:", agents.length);
       return;
@@ -72,54 +88,45 @@ async function main() {
         JSON.stringify(a.name),
         a.runtime_availability ?? "unknown",
       );
-    if (command === "agents") return;
-    let choice = value;
-    if (!choice) {
-      const rl = createInterface({
-        input: process.stdin,
-        output: process.stdout,
-      });
-      try {
-        choice = (await rl.question("Agent ID or exact name: ")).trim();
-      } finally {
-        rl.close();
-      }
-    }
-    const matches = agents.filter((a) => a.id === choice || a.name === choice);
-    if (matches.length !== 1)
-      throw new acp.RequestError(-32000, "Select one agent by ID");
-    mkdirSync(home, { recursive: true, mode: 0o700 });
-    writeFileSync(file, JSON.stringify({ scope, agent: matches[0].id }), {
-      mode: 0o600,
-    });
-    console.log("Saved. Use multica-acp serve in your ACP client.");
     return;
   }
-  const saved = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const choice =
-    value ||
-    process.env.MULTICA_ACP_AGENT ||
-    (saved.scope === scope && saved.agent);
-  if (!choice)
+  const initialAgents = sortAgents(await api.agents());
+  if (!initialAgents.length)
     throw new acp.RequestError(
       -32000,
-      "Run multica-acp setup or pass --agent ID",
+      "No visible agents in this workspace. Run multica-acp agents",
     );
-  const matches = (await api.agents()).filter(
-    (a) => a.id === choice || a.name === choice,
+  const defaultAgent = pickDefaultAgent(
+    initialAgents,
+    process.env.MULTICA_ACP_AGENT,
   );
-  if (matches.length !== 1)
-    throw new acp.RequestError(
-      -32000,
-      "Agent unavailable or ambiguous. Run multica-acp agents",
-    );
-  const agent = matches[0];
+  let catalog = initialAgents;
+  let catalogAt = Date.now();
+  async function refreshCatalog(force = false): Promise<Agent[]> {
+    if (!force && Date.now() - catalogAt < 15_000) return catalog;
+    try {
+      const fresh = sortAgents(await api.agents());
+      if (fresh.length) {
+        catalog = fresh;
+        catalogAt = Date.now();
+      }
+    } catch {
+      // Keep last known catalog on transient refresh failure.
+    }
+    return catalog;
+  }
+  function selectableAgents(): Agent[] {
+    return catalog;
+  }
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const { DatabaseSync } = await import("node:sqlite");
   process.umask(0o077);
   const db = new DatabaseSync(join(home, "sessions.sqlite"));
   db.exec(
     "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, scope TEXT, agent TEXT, cwd TEXT, remote TEXT)",
+  );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS session_remotes(session TEXT, agent TEXT, remote TEXT NOT NULL, PRIMARY KEY(session, agent))",
   );
   db.exec(
     "CREATE TABLE IF NOT EXISTS tracking(session TEXT PRIMARY KEY, issue TEXT, task TEXT)",
@@ -137,8 +144,16 @@ async function main() {
   const transfer = handoffs(db);
   const patches = new Map<string, PatchSet>();
   const loaded = new Map<string, string>();
+  const sessionAgents = new Map<string, Agent>();
   const active = new Map<string, AbortController>();
   const realtime = new RealtimeClient(api.c);
+
+  function sessionAgent(sessionId: string): Agent {
+    const selected = sessionAgents.get(sessionId);
+    if (!selected)
+      throw new acp.RequestError(-32000, "Session missing or busy");
+    return catalog.find((a) => a.id === selected.id) ?? selected;
+  }
 
   function pinnedPaths(sessionId: string): string[] {
     return (
@@ -179,19 +194,39 @@ async function main() {
   async function ensureRemote(sessionId: string): Promise<string> {
     const existing = loaded.get(sessionId);
     if (existing) return existing;
-    const fresh = (await api.create(agent.id)).id;
-    db.prepare("UPDATE sessions SET remote=? WHERE id=?").run(fresh, sessionId);
+    const current = sessionAgent(sessionId);
+    const fresh = (await api.create(current.id)).id;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("UPDATE sessions SET agent=?, remote=? WHERE id=?").run(
+        current.id,
+        fresh,
+        sessionId,
+      );
+      db.prepare(
+        "INSERT OR REPLACE INTO session_remotes(session, agent, remote) VALUES(?,?,?)",
+      ).run(sessionId, current.id, fresh);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
     loaded.set(sessionId, fresh);
     return fresh;
   }
   async function recreateRemote(sessionId: string): Promise<string> {
-    const fresh = (await api.create(agent.id)).id;
+    const current = sessionAgent(sessionId);
+    const fresh = (await api.create(current.id)).id;
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.prepare("UPDATE sessions SET remote=? WHERE id=?").run(
+      db.prepare("UPDATE sessions SET agent=?, remote=? WHERE id=?").run(
+        current.id,
         fresh,
         sessionId,
       );
+      db.prepare(
+        "INSERT OR REPLACE INTO session_remotes(session, agent, remote) VALUES(?,?,?)",
+      ).run(sessionId, current.id, fresh);
       db.prepare("UPDATE tracking SET task=NULL WHERE session=?").run(
         sessionId,
       );
@@ -212,22 +247,115 @@ async function main() {
       ? "[Multica] Previous remote chat was deleted (404). Recent local turns will accompany the next message.\n\n"
       : DELETED_NOTICE;
   }
-  const issues = issueMode(db, api, agent, realtime);
-  async function restore(sessionId: string, cwd: string, replay: boolean) {
+  const issues = issueMode(db, api, (sid) => sessionAgent(sid), realtime);
+  function switchSessionAgent(sessionId: string, nextAgent: Agent) {
+    if (!loaded.has(sessionId) || active.has(sessionId))
+      throw new acp.RequestError(-32000, "Session missing or busy");
+    const prev = sessionAgent(sessionId);
+    if (prev.id === nextAgent.id) {
+      sessionAgents.set(sessionId, nextAgent);
+      return;
+    }
+    if (issues.read(sessionId))
+      throw new acp.RequestError(
+        -32000,
+        "Exit Issue Mode (/mc:chat) before switching agents",
+      );
+    const prevRemote = loaded.get(sessionId) ?? "";
+    const existing = db
+      .prepare("SELECT remote FROM session_remotes WHERE session=? AND agent=?")
+      .get(sessionId, nextAgent.id) as { remote?: string } | undefined;
+    const nextRemote = String(existing?.remote ?? "");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (prevRemote) {
+        db.prepare(
+          "INSERT OR REPLACE INTO session_remotes(session, agent, remote) VALUES(?,?,?)",
+        ).run(sessionId, prev.id, prevRemote);
+      }
+      db.prepare("UPDATE sessions SET agent=?, remote=? WHERE id=?").run(
+        nextAgent.id,
+        nextRemote,
+        sessionId,
+      );
+      db.prepare("UPDATE tracking SET task=NULL WHERE session=?").run(
+        sessionId,
+      );
+      transfer.resetRemote(sessionId);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+    patches.delete(sessionId);
+    sessionAgents.set(sessionId, nextAgent);
+    loaded.set(sessionId, nextRemote);
+  }
+  async function advertiseCommands(sessionId: string) {
+    if (!loaded.has(sessionId)) return;
+    await conn.client.notify("session/update", {
+      sessionId,
+      update: {
+        sessionUpdate: "available_commands_update",
+        availableCommands: commandsForMode(Boolean(issues.read(sessionId))),
+      },
+    });
+  }
+  function scheduleCommands(sessionId: string) {
+    setImmediate(() => {
+      void advertiseCommands(sessionId).catch(() => {});
+    });
+  }
+  async function restore(
+    sessionId: string,
+    cwd: string,
+    replay: boolean,
+    initialConfigOptions?: readonly acp.InitialSessionConfigOption[],
+  ) {
     const row = db
       .prepare(
-        "SELECT remote FROM sessions WHERE id=? AND scope=? AND agent=? AND cwd=?",
+        "SELECT agent, remote FROM sessions WHERE id=? AND scope=? AND cwd=?",
       )
-      .get(sessionId, scope, agent.id, cwd);
+      .get(sessionId, scope, cwd) as
+      | { agent?: string; remote?: string }
+      | undefined;
     if (!row)
       throw new acp.RequestError(
         -32000,
         "Unknown session for this workspace, directory or agent",
       );
-    const remote = String(row.remote ?? "");
+    const storedAgentId = String(row.agent ?? "");
+    let agents = selectableAgents();
+    let activeAgent = agents.find((a) => a.id === storedAgentId);
+    if (!activeAgent) {
+      await refreshCatalog(true);
+      agents = selectableAgents();
+      activeAgent = agents.find((a) => a.id === storedAgentId);
+    }
+    if (!activeAgent)
+      throw new acp.RequestError(
+        -32000,
+        "Agent unavailable for this session. Run multica-acp agents",
+      );
+    let remote = String(row.remote ?? "");
+    sessionAgents.set(sessionId, activeAgent);
+    loaded.set(sessionId, remote);
+    if (initialConfigOptions?.length) {
+      const target = resolveInitialAgent(
+        agents,
+        activeAgent,
+        initialConfigOptions,
+      );
+      if (target.id !== activeAgent.id && !issues.read(sessionId)) {
+        switchSessionAgent(sessionId, target);
+        activeAgent = sessionAgent(sessionId);
+        remote = loaded.get(sessionId) ?? "";
+      }
+    }
     if (issues.read(sessionId) || !remote) {
-      loaded.set(sessionId, remote);
-      return {};
+      if (replay) await advertiseCommands(sessionId);
+      else scheduleCommands(sessionId);
+      return { configOptions: buildModelConfigOptions(agents, activeAgent) };
     }
     try {
       const history = await api.history(remote);
@@ -248,7 +376,9 @@ async function main() {
           content: deletionNotice(sessionId).trim(),
         });
     }
-    return {};
+    if (replay) await advertiseCommands(sessionId);
+    else scheduleCommands(sessionId);
+    return { configOptions: buildModelConfigOptions(agents, activeAgent) };
   }
   app
     .onRequest("initialize", async () => {
@@ -257,31 +387,113 @@ async function main() {
         agentCapabilities: {
           loadSession: true,
           promptCapabilities: { embeddedContext: true },
-          sessionCapabilities: { resume: {} },
+          sessionCapabilities: { resume: {}, options: {} },
         },
         authMethods: [],
       };
     })
-    .onRequest("session/new", async ({ params: { cwd } }) => {
-      // Create the remote Multica chat lazily on the first real message so
-      // client health probes that open and close empty sessions do not pollute
-      // the user's Multica chat list.
-      const sessionId = randomUUID();
-      db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(
-        sessionId,
-        scope,
-        agent.id,
-        cwd,
-        "",
-      );
-      loaded.set(sessionId, "");
-      return { sessionId };
+    .onRequest("session/options", async ({ params: { cwd, sessionId } }) => {
+      await refreshCatalog(false);
+      const agents = selectableAgents();
+      let selected = defaultAgent;
+      if (sessionId) {
+        const row = db
+          .prepare("SELECT agent FROM sessions WHERE id=? AND scope=? AND cwd=?")
+          .get(sessionId, scope, cwd) as { agent?: string } | undefined;
+        if (!row) {
+          throw acp.RequestError.resourceNotFound(sessionId);
+        }
+        const stored = agents.find((a) => a.id === String(row.agent ?? ""));
+        if (stored) selected = stored;
+      }
+      return { configOptions: buildModelConfigOptions(agents, selected) };
     })
-    .onRequest("session/load", async ({ params: { sessionId, cwd } }) => {
-      return restore(sessionId, cwd, true);
-    })
-    .onRequest("session/resume", async ({ params: { sessionId, cwd } }) =>
-      restore(sessionId, cwd, false),
+    .onRequest(
+      "session/new",
+      async ({ params: { cwd, configOptions: requested } }) => {
+        // Create the remote Multica chat lazily on the first real message so
+        // client health probes that open and close empty sessions do not pollute
+        // the user's Multica chat list.
+        await refreshCatalog(false);
+        const agents = selectableAgents();
+        const activeAgent = resolveInitialAgent(
+          agents,
+          defaultAgent,
+          requested,
+        );
+        const sessionId = randomUUID();
+        db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(
+          sessionId,
+          scope,
+          activeAgent.id,
+          cwd,
+          "",
+        );
+        sessionAgents.set(sessionId, activeAgent);
+        loaded.set(sessionId, "");
+        scheduleCommands(sessionId);
+        return {
+          sessionId,
+          configOptions: buildModelConfigOptions(agents, activeAgent),
+        };
+      },
+    )
+    .onRequest(
+      "session/load",
+      async ({ params: { sessionId, cwd, configOptions: requested } }) => {
+        return restore(sessionId, cwd, true, requested);
+      },
+    )
+    .onRequest(
+      "session/resume",
+      async ({ params: { sessionId, cwd, configOptions: requested } }) =>
+        restore(sessionId, cwd, false, requested),
+    )
+    .onRequest(
+      "session/set_config_option",
+      async ({ params: { sessionId, configId, value } }) => {
+        if (!loaded.has(sessionId) || active.has(sessionId))
+          throw new acp.RequestError(-32000, "Session missing or busy");
+        if (configId !== MODEL_CONFIG_ID || typeof value !== "string")
+          throw acp.RequestError.invalidParams(
+            `Unsupported config option: ${configId}`,
+          );
+        let agents = selectableAgents();
+        let target = agents.find((a) => a.id === value);
+        if (!target) {
+          await refreshCatalog(true);
+          agents = selectableAgents();
+          target = agents.find((a) => a.id === value);
+        }
+        if (!target)
+          throw acp.RequestError.invalidParams(`Unknown agent: ${value}`);
+        switchSessionAgent(sessionId, target);
+        return {
+          configOptions: buildModelConfigOptions(
+            agents,
+            sessionAgent(sessionId),
+          ),
+        };
+      },
+    )
+    .onRequest(
+      "session/set_model",
+      z.object({ sessionId: z.string(), modelId: z.string() }),
+      async ({ params: { sessionId, modelId } }) => {
+        if (!loaded.has(sessionId) || active.has(sessionId))
+          throw new acp.RequestError(-32000, "Session missing or busy");
+        let agents = selectableAgents();
+        let target = agents.find((a) => a.id === modelId);
+        if (!target) {
+          await refreshCatalog(true);
+          agents = selectableAgents();
+          target = agents.find((a) => a.id === modelId);
+        }
+        if (!target)
+          throw acp.RequestError.invalidParams(`Unknown agent: ${modelId}`);
+        switchSessionAgent(sessionId, target);
+        return {};
+      },
     )
     .onNotification("session/cancel", ({ params: { sessionId } }) => {
       active.get(sessionId)?.abort();
@@ -289,6 +501,7 @@ async function main() {
     .onRequest("session/prompt", async ({ params: { sessionId, prompt } }) => {
       if (!loaded.has(sessionId) || active.has(sessionId))
         throw new acp.RequestError(-32000, "Session missing or busy");
+      const agent = sessionAgent(sessionId);
       const remote = loaded.get(sessionId)!;
       const raw = prompt
         .map((p) => {
@@ -315,7 +528,10 @@ async function main() {
         );
       if (incoming) {
         content = incoming.request;
-        if (!issues.read(sessionId) && !/^(?:mc:|\/mc) +issue\b/.test(content))
+        if (
+          !issues.read(sessionId) &&
+          !/^(?:(?:mc:|\/mc) +|\/mc:)issue(?:\s|$)/.test(content)
+        )
           transfer.stage(sessionId, incoming);
       }
       if (!content.trim()) throw new acp.RequestError(-32000, "Empty prompt");
@@ -359,7 +575,7 @@ async function main() {
         if (
           incoming &&
           !incoming.entries.length &&
-          !/(?:mc:|\/mc) handoff/.test(incoming.request)
+          !/(?:(?:mc:|\/mc) +|\/mc:)handoff(?:\s|$)/.test(incoming.request)
         )
           await emit(sessionId, {
             id: "local",
@@ -423,7 +639,8 @@ async function main() {
           db.prepare("SELECT cwd FROM sessions WHERE id=?").get(sessionId)!.cwd,
         );
         let sharedFiles: Snapshot[] = [];
-        content = unwrapDelegateCommand(content).replace(/^mc:(?=\s|$)/, "/mc");
+        content = normalizeCommand(unwrapDelegateCommand(content));
+        const wasIssueMode = Boolean(issues.read(sessionId));
         const issueReply = await issues.handle({
           download: (file) =>
             viewer.view(sessionId, file, signal, allow, false),
@@ -442,6 +659,9 @@ async function main() {
           toolUpdate,
           allow,
         });
+        if (Boolean(issues.read(sessionId)) !== wasIssueMode) {
+          await advertiseCommands(sessionId).catch(() => {});
+        }
         if (issueReply !== null) {
           if (issueReply) await say(issueReply);
           return { stopReason: "end_turn" as const };
@@ -481,7 +701,7 @@ async function main() {
         };
         if (
           remote &&
-          (!/^\/mc(?:\s|$)/.test(content) || content === "/mc status")
+          (!/^\/mc(?:\s|$)/.test(content) || content.trim() === "/mc status")
         ) {
           try {
             await pull();
@@ -495,7 +715,8 @@ async function main() {
         }
         if (/^\/mc(?:\s|$)/.test(content)) {
           if (!standalone) fail("Use a standalone text command");
-          const [line, ...lines] = content.trim().split("\n");
+          const [rawLine, ...lines] = content.trim().split("\n");
+          const line = rawLine.trim();
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
           if (cmd === "sync") {
