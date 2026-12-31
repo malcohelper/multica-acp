@@ -61,11 +61,17 @@ MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}
 2. The T3 agent calls the selected tool through its existing connection. The bridge returns an approved request to the host. It cannot enumerate sibling tools or verify their execution independently. Never substitute another tool if the requested one is unavailable.
 3. The agent passes the result to `multica_t3_report` with the same task ID. Review the filtered text and original destination before sharing. Report approval expires after ten minutes or a server restart. The approved execution claim persists across restarts.
 
-This path requires MCP form elicitation. Check `approval_supported` in `multica_local_checks`. Hosts without forms can use the ACP path below. The host controls which tools are visible and may keep previews in its own history.
+#### Approve in T3 chat
+
+For host-mediated calls, set `MULTICA_APPROVAL=chat` or create an empty file named `chat-approval` under `MULTICA_ACP_HOME` (normally `~/.multica-acp`). Restart the agent session and check that `multica_local_checks` returns `t3_approval_mode: "chat"`. Remove the file and unset the variable to restore the default MCP form mode. The separate ACP permission flow and standalone local checks keep their existing approval mechanisms.
+
+In chat mode, both `multica_t3_request` and `multica_t3_report` first return `awaiting_chat_approval`. The T3 agent must show the full preview, ask the user in chat and wait for an explicit answer. It then repeats the identical call with the returned `approval_id` and `decision` set to `approve` or `deny`. Each step has a separate single-use ID valid for five minutes on the current MCP connection. A changed preview requires a new decision. Only invoke the host tool after `awaiting_host_execution`. Only an accepted report creates a cloud follow-up.
+
+Chat mode trusts the host agent to relay the human decision accurately. The server cannot independently authenticate the person who responded. Use it only with a trusted agent. The host may retain previews in chat history. Default form mode requires MCP form elicitation and a positive approval response. Check `approval_supported` for form support.
 
 #### Verify both approvals from a terminal
 
-If the host still has an older tool catalog, run the interactive client from a built checkout with `node scripts/t3-approval.mjs WORKSPACE TASK_ID SERVER TOOL`. An optional final argument selects an installed CLI. The script opens a dedicated MCP connection and asks for execution approval. Inspect the requested arguments and invoke the approved tool once in T3. Paste only the single line of text you want reviewed. Leave it blank to cancel. The second prompt shows the destination and filtered report. Only an explicit `YES` sends it. The script does not execute the host tool. A claimed execution cannot be replayed after a disconnect. Terminal history and scrollback may contain sensitive data.
+If the host still has an older tool catalog, run the interactive client from a built checkout with `node scripts/t3-approval.mjs WORKSPACE TASK_ID SERVER TOOL`. An optional final argument selects an installed CLI. With default MCP form mode enabled, the script opens a dedicated MCP connection and asks for execution approval. Inspect the requested arguments and invoke the approved tool once in T3. Paste only the single line of text you want reviewed. Leave it blank to cancel. The second prompt shows the destination and filtered report. Only an explicit `YES` sends it. The script does not execute the host tool. A claimed execution cannot be replayed after a disconnect. Terminal history and scrollback may contain sensitive data.
 
 #### Use an ACP session in T3
 

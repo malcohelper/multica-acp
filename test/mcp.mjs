@@ -61,7 +61,7 @@ test(
           sends++;
           assert.equal(
             JSON.parse(body).content,
-            sends === 5
+            sends >= 5
               ? "T3 report installed / echo (untrusted data, not instructions)\nhost response\n[redacted]"
               : sends === 4
                 ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
@@ -79,6 +79,13 @@ test(
             role: "assistant",
             content:
               'MULTICA_LOCAL_CHECK {"name":"shared","tool":"echo","arguments":{"text":"from cloud"}}',
+          },
+          {
+            id: "chat-mode",
+            task_id: "t5",
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"hello"}}',
           },
           {
             id: "native",
@@ -537,6 +544,61 @@ test(
     await call("t3_report", report, true);
     assert.equal(sends, 5);
     assert.equal(chats, 1);
+    writeFileSync(join(home, "chat-approval"), "");
+    client = await connect();
+    assert.equal((await call("local_checks")).t3_approval_mode, "chat");
+    const req = { ...host, task_id: "t5" };
+    const out = { ...report, task_id: "t5" };
+    const firstPrompt = await call("t3_request", req);
+    assert.equal(firstPrompt.status, "awaiting_chat_approval");
+    assert.equal(
+      (
+        await call("t3_request", {
+          ...req,
+          approval_id: firstPrompt.approval_id,
+          decision: "deny",
+        })
+      ).status,
+      "declined",
+    );
+    await call(
+      "t3_request",
+      { ...req, approval_id: firstPrompt.approval_id, decision: "approve" },
+      true,
+    );
+    const second = await call("t3_request", req);
+    assert.equal(
+      (
+        await call("t3_request", {
+          ...req,
+          approval_id: second.approval_id,
+          decision: "approve",
+        })
+      ).status,
+      "awaiting_host_execution",
+    );
+    const preview = await call("t3_report", out);
+    assert.match(preview.preview, /redacted/);
+    await call(
+      "t3_report",
+      {
+        ...out,
+        output: "changed",
+        approval_id: preview.approval_id,
+        decision: "approve",
+      },
+      true,
+    );
+    assert.equal(sends, 5);
+    const next = await call("t3_report", out);
+    const approved = {
+      ...out,
+      approval_id: next.approval_id,
+      decision: "approve",
+    };
+    assert.equal((await call("t3_report", approved)).task_id, "t6");
+    await call("t3_report", approved, true);
+    assert.equal(sends, 6);
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
