@@ -525,7 +525,13 @@ test(
     assert.deepEqual((await call("t3_request", host)).arguments, {
       text: "hello",
     });
+    const beforeReplay = prompts.length;
+    await call("t3_request", host, true);
+    assert.equal(prompts.length, beforeReplay);
+    assert.match(prompts.at(-1), /agent a in chat chat/);
     await call("t3_report", report, true);
+    assert.match(prompts.at(-1), /host response.*redacted/s);
+    assert.doesNotMatch(prompts.at(-1), /HIDDEN/);
     assert.equal(sends, 4);
     assert.equal((await call("t3_report", report)).task_id, "t5");
     await call("t3_report", report, true);

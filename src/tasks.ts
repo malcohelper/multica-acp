@@ -65,6 +65,17 @@ export class TaskRegistry {
     this.db.close();
   }
 
+  assertLocalAvailable(task: string) {
+    if (
+      this.db
+        .prepare("SELECT 1 FROM local_executions WHERE scope=? AND task=?")
+        .get(this.scope, task)
+    )
+      throw new InputError(
+        "Local request already started. Check the previous result before requesting another action.",
+      );
+  }
+
   claimLocal(task: string) {
     this.lookup(task);
     const claim = this.db

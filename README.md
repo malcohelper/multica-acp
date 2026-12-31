@@ -63,6 +63,10 @@ MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}
 
 This path requires MCP form elicitation. Check `approval_supported` in `multica_local_checks`. Hosts without forms can use the ACP path below. The host controls which tools are visible and may keep previews in its own history.
 
+#### Verify both approvals from a terminal
+
+If the host still has an older tool catalog, run the interactive client from a built checkout with `node scripts/t3-approval.mjs WORKSPACE TASK_ID SERVER TOOL`. An optional final argument selects an installed CLI. The script opens a dedicated MCP connection and asks for execution approval. Inspect the requested arguments and invoke the approved tool once in T3. Paste only the single line of text you want reviewed. Leave it blank to cancel. The second prompt shows the destination and filtered report. Only an explicit `YES` sends it. The script does not execute the host tool. A claimed execution cannot be replayed after a disconnect. Terminal history and scrollback may contain sensitive data.
+
 #### Use an ACP session in T3
 
 Run `/mc:expose` in Chat Mode to see eligible stdio servers passed by the client. Use `/mc:expose browser on` to enable one after approval, then `/mc:local browser` to discover tools or `/mc:bridge TASK_ID` to process a request. Use `/mc:expose browser off` to revoke session access. Servers start disabled after load or resume. Server arguments and environment values stay in process memory and are omitted from approval previews. ACP starts a fresh process per call using the supplied launch configuration. The original browser session may differ. If the client supplies no servers, use the live T3 agent path or a standalone configuration.
