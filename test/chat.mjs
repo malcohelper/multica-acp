@@ -109,3 +109,25 @@ test("image filename and magic-byte validators accept raster images and reject s
   assert.equal(isValidImageBytes(Buffer.from("not an image at all")), false);
   assert.equal(isValidImageBytes(Buffer.from([0x89, 0x50])), false);
 });
+
+test("seen ID cache keeps late files, full replays and independent remotes intact", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sync = chatSync(db);
+  const rows = [{ id: "m", role: "assistant", content: "body" }];
+  const out = [];
+  const pull = (remote, all = false) =>
+    sync.pull("s", remote, rows, "", all, (text) => out.push(text));
+  await pull("first");
+  await pull("first");
+  rows[0].attachments = [{ id: "f", filename: "later.txt" }];
+  await pull("first");
+  assert.equal(out.length, 2);
+  assert.doesNotMatch(out[1], /body/);
+  assert.match(out[1], /later.txt/);
+  await pull("second");
+  await pull("first");
+  assert.equal(out.length, 3);
+  await pull("first", true);
+  assert.match(out[3], /body[\s\S]*later.txt/);
+  db.close();
+});

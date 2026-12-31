@@ -66,9 +66,11 @@ export class ChatEvents {
     private deliver: (event: TaskChunk) => Promise<void>,
     private restore: (history: TaskChunk[]) => Promise<void>,
     private onGap?: () => void,
+    private checkpoint?: (seq: number) => void,
+    restored = false,
   ) {
     this.cursor = this.scheduled = previous;
-    this.restored = previous < 0;
+    this.restored = restored || previous < 0;
   }
 
   private enqueue(fn: () => Promise<void>) {
@@ -88,6 +90,7 @@ export class ChatEvents {
     this.enqueue(async () => {
       await this.deliver(event);
       this.cursor = event.seq;
+      this.checkpoint?.(this.cursor);
     });
   }
 
