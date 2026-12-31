@@ -210,3 +210,62 @@ test("RealtimeClient degrades cleanly when WS upgrade fails", async (t) => {
   assert.equal(ok, false);
   assert.equal(client.status(), "offline");
 });
+
+test("no ACK expires the socket, ignores late ACK and re-subscribes only live watches", async (t) => {
+  const original = globalThis.WebSocket;
+  const opened = [];
+  globalThis.WebSocket = class extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    constructor() {
+      super();
+      opened.push(this);
+      queueMicrotask(() => this.dispatchEvent(new Event("open")));
+    }
+    send(frame) {
+      this.sent.push(JSON.parse(frame).type);
+    }
+    ack() {
+      this.dispatchEvent(
+        new MessageEvent("message", { data: '{"type":"auth_ack"}' }),
+      );
+    }
+    close() {
+      this.readyState = 3;
+    }
+  };
+  const client = new RealtimeClient({
+    server: "https://example.invalid",
+    token: "fake",
+    workspace: "w",
+  });
+  t.after(() => {
+    client.close();
+    globalThis.WebSocket = original;
+  });
+  assert.equal(await client.ensureConnected(10), false);
+  assert.equal(opened[0].readyState, 3);
+  assert.equal(client.status(), "offline");
+  const stop = client.watch("run", {
+    sessionId: "a",
+    onText() {},
+    onSignal() {},
+  });
+  const next = client.ensureConnected(200);
+  await Promise.resolve();
+  opened[0].ack();
+  assert.equal(client.status(), "connecting");
+  opened[1].ack();
+  assert.equal(await next, true);
+  assert.deepEqual(opened[1].sent, ["auth", "subscribe"]);
+  opened[1].dispatchEvent(new Event("close"));
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(opened.length, 3);
+  opened[2].ack();
+  assert.deepEqual(opened[2].sent, ["auth", "subscribe"]);
+  stop();
+  opened[2].dispatchEvent(new Event("close"));
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(opened.length, 3);
+});

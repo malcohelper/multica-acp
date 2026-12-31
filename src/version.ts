@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.8.7";
+export const VERSION = "0.8.8";
 
 const STARTUP_CWD = process.cwd();
 const SELF_FILE = fileURLToPath(import.meta.url);
@@ -28,7 +28,19 @@ export function compareSemver(a: string, b: string): number {
   if (!pa && !pb) return 0;
   if (!pa) return 1;
   if (!pb) return -1;
-  return pa.localeCompare(pb);
+  const left = pa.split(".");
+  const right = pb.split(".");
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const x = left[i],
+      y = right[i];
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x),
+      ny = /^\d+$/.test(y);
+    if (nx !== ny) return nx ? -1 : 1;
+    if (nx && x.length !== y.length) return x.length < y.length ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return Math.sign(left.length - right.length);
 }
 
 function candidatePackagePaths(): string[] {
@@ -86,18 +98,14 @@ export function inspectAdapterVersion(
   running = VERSION,
   installed = readInstalledVersion(),
 ): AdapterVersionStatus {
-  const outdated = Boolean(
-    installed && compareSemver(installed, running) > 0,
-  );
+  const outdated = Boolean(installed && compareSemver(installed, running) > 0);
   const label = outdated
     ? `⚠️ v${running} running (v${installed} installed — restart T3 Code)`
     : `v${running}`;
   return { running, installed, outdated, label };
 }
 
-export function formatStaleVersionNotice(
-  status: AdapterVersionStatus,
-): string {
+export function formatStaleVersionNotice(status: AdapterVersionStatus): string {
   if (!status.outdated || !status.installed) return "";
   return `> ⚠️ **Adapter update installed (\`v${status.installed}\`):** this T3 process is still running \`multica-acp v${status.running}\`. Quit and reopen T3 Code when convenient to load the new adapter.`;
 }

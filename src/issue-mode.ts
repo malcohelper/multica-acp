@@ -107,7 +107,7 @@ export function sanitizeMultilineCommand(
   value: string,
   maxLen = MAX_TOOL_TEXT_CHARS,
 ): string {
-  return filterCommandOutput(value.trim(), maxLen);
+  return filterCommandOutput(value.trim(), maxLen, true);
 }
 
 function isMcpTool(tool?: string | null): boolean {
@@ -224,12 +224,11 @@ export function formatToolCall(
   if (input) {
     const desc =
       typeof input.description === "string" ? sanitizeLine(input.description, 90) : "";
-    const cmdPreview =
-      typeof input.command === "string" ? sanitizeLine(input.command, 90) : "";
     const fullCmd =
       typeof input.command === "string"
         ? sanitizeMultilineCommand(input.command)
         : "";
+    const cmdPreview = fullCmd.replace(/\s+/g, " ").slice(0, 90);
     const filePath =
       typeof input.file_path === "string"
         ? input.file_path
@@ -399,16 +398,19 @@ export function unwrapToolOutput(raw: unknown): string {
   return String(raw);
 }
 
-function filterCommandOutput(value: string, limit = MAX_TOOL_TEXT_CHARS) {
+function filterCommandOutput(value: string, limit = MAX_TOOL_TEXT_CHARS, command = false) {
   const filtered = value
     .replace(/\x1b\[[0-9;]*m/g, "")
     .replace(PEM_BLOCK_RE, "[redacted]")
     .split(/\r?\n/)
-    .map((line) =>
-      SECRET_RE.test(line)
-        ? "[redacted]"
-        : line,
-    )
+    .map((line) => {
+      // Only exempt the mkdir parents flag. Still inspect every argument
+      // and keep other uses of -p (including later commands) conservative.
+      const check = command
+        ? line.replace(/(^|;|&&|\|\|)([ \t]*mkdir[ \t]+)-p(?=[ \t]|$)/g, "$1$2")
+        : line;
+      return SECRET_RE.test(check) ? "[redacted]" : line;
+    })
     .join("\n");
   return filtered.length > limit
     ? filtered.slice(0, limit) + "\n… [truncated]"
@@ -430,9 +432,11 @@ export function formatToolResult(
     typeof stdout === "string" && stdout ? "[stdout]\n" + stdout : "",
     typeof stderr === "string" && stderr ? "[stderr]\n" + stderr : "",
   ].filter(Boolean);
-  const rawOut =
-    streams.join("\n") ||
-    unwrapToolOutput(event.output !== undefined ? event.output : event.content);
+  const payload = event.output ?? event.content;
+  // Only MCP uses content-block envelopes. Shell stdout may itself be JSON.
+  const rawOut = streams.join("\n") || (isMcpTool(event.tool)
+    ? unwrapToolOutput(payload)
+    : typeof payload === "string" ? payload : payload == null ? "" : JSON.stringify(payload, null, 2));
   const code = event.exit_code ?? data?.exit_code ?? data?.exitCode;
   const match = rawOut.match(/^Exit code[: ]+(-?\d+)/im);
   const exitCode =

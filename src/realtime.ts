@@ -53,6 +53,9 @@ export class RealtimeClient {
   private closed = false;
   private connectPromise: Promise<boolean> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private disconnect?: () => void;
+  private retry?: ReturnType<typeof setTimeout>;
+  private attempts = 0;
   private watchers = new Map<string, TaskWatcher>();
 
   constructor(private readonly c: ReturnType<typeof config>) {}
@@ -67,31 +70,49 @@ export class RealtimeClient {
       return true;
     }
     if (!this.connectPromise) {
-      this.connectPromise = this.open().finally(() => {
+      this.cancelRetry();
+      this.connectPromise = this.open(timeoutMs).finally(() => {
         this.connectPromise = null;
+        if (this.state === "offline") this.scheduleRetry();
       });
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        this.connectPromise,
-        new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), timeoutMs);
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    return this.connectPromise;
+  }
+
+  private cancelRetry() {
+    clearTimeout(this.retry);
+    this.retry = undefined;
+  }
+
+  private scheduleRetry() {
+    if (
+      this.closed ||
+      this.retry ||
+      !this.watchers.size ||
+      this.state !== "offline"
+    )
+      return;
+    const delay = Math.min(1000 * 2 ** Math.min(this.attempts++, 5), 30_000);
+    this.retry = setTimeout(() => {
+      this.retry = undefined;
+      if (this.watchers.size) void this.ensureConnected();
+    }, delay);
+    this.retry.unref?.();
   }
 
   watch(taskId: string, watcher: TaskWatcher): () => void {
     this.watchers.set(taskId, watcher);
+    this.scheduleRetry();
     if (this.state === "connected" && this.ws?.readyState === WebSocket.OPEN) {
       this.send({ type: "subscribe", payload: { scope: "task", id: taskId } });
     }
     return () => {
       if (this.watchers.get(taskId) !== watcher) return;
       this.watchers.delete(taskId);
+      if (!this.watchers.size) {
+        this.cancelRetry();
+        this.attempts = 0;
+      }
       if (
         this.state === "connected" &&
         this.ws?.readyState === WebSocket.OPEN
@@ -108,22 +129,18 @@ export class RealtimeClient {
     this.closed = true;
     this.clearHeartbeat();
     this.watchers.clear();
-    const socket = this.ws;
-    this.ws = null;
-    this.state = "offline";
-    try {
-      socket?.close();
-    } catch {
-      // ignore close errors
-    }
+    this.cancelRetry();
+    this.disconnect?.();
   }
 
-  private open(): Promise<boolean> {
+  private open(timeoutMs: number): Promise<boolean> {
     this.state = "connecting";
     return new Promise<boolean>((resolve) => {
+      let deadline: ReturnType<typeof setTimeout> | undefined;
       let settled = false;
       const finish = (ok: boolean) => {
         if (settled) return;
+        clearTimeout(deadline);
         settled = true;
         resolve(ok);
       };
@@ -156,6 +173,8 @@ export class RealtimeClient {
         if (!frame.success) return;
         const { type, payload } = frame.data;
         if (type === "auth_ack") {
+          if (settled) return;
+          this.attempts = 0;
           this.state = "connected";
           this.startHeartbeat();
           for (const taskId of this.watchers.keys()) {
@@ -166,6 +185,7 @@ export class RealtimeClient {
           }
           return finish(true);
         }
+        if (this.state !== "connected") return;
         if (type === "pong" || type.endsWith("_ack")) return;
         if (type === "task:message") {
           const msg = taskMessageSchema.safeParse(payload);
@@ -224,9 +244,18 @@ export class RealtimeClient {
         if (this.ws !== socket) return;
         this.clearHeartbeat();
         this.ws = null;
+        this.disconnect = undefined;
         this.state = "offline";
         finish(false);
+        try {
+          socket.close();
+        } catch {
+          /* already closed */
+        }
+        this.scheduleRetry();
       };
+      this.disconnect = drop;
+      deadline = setTimeout(drop, timeoutMs);
       socket.addEventListener("close", drop);
       socket.addEventListener("error", drop);
     });
@@ -238,7 +267,7 @@ export class RealtimeClient {
         this.ws.send(JSON.stringify(frame));
       }
     } catch {
-      // ignore send failures; polling fallback will reconcile
+      this.disconnect?.();
     }
   }
 
