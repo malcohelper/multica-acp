@@ -85,6 +85,7 @@ export class API {
     schema: z.ZodType<T>,
     body?: unknown,
     signal?: AbortSignal,
+    idempotencyKey?: string,
   ): Promise<T> {
     const timeout = AbortSignal.timeout(30000);
     const res = await fetch(this.c.server + "/api/" + path, {
@@ -92,6 +93,7 @@ export class API {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       method: body ? "POST" : "GET",
       headers: {
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         Authorization: "Bearer " + this.c.token,
         "X-Workspace-ID": this.c.workspace,
         "Content-Type": "application/json",
@@ -99,7 +101,9 @@ export class API {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!res.ok) throw new MulticaError(res.status, path.split("/")[0]);
-    const data = schema.safeParse(await res.json());
+    const data = schema.safeParse(
+      res.status === 204 ? undefined : await res.json(),
+    );
     if (!data.success)
       throw new RequestError(-32000, "Unexpected Multica response format");
     return data.data;
@@ -173,6 +177,18 @@ export async function usage(api: API, task: string, signal?: AbortSignal) {
     )
     .join("\n");
 }
+const taskChunk = z.object({
+  task_id: id,
+  seq: z.number().int(),
+  type: z.string(),
+  tool: z.string().nullish(),
+  call_id: z.string().nullish(),
+  input: z.unknown().optional(),
+  output: z.unknown().optional(),
+  output_truncated: z.boolean().nullish(),
+  content: z.string().nullish(),
+});
+export type TaskChunk = z.infer<typeof taskChunk>;
 export async function chunks(
   api: API,
   task: string,
@@ -181,14 +197,7 @@ export async function chunks(
 ) {
   const rows = await api.get(
     "tasks/" + id.parse(task) + "/messages" + (seq < 0 ? "" : "?since=" + seq),
-    z.array(
-      z.object({
-        task_id: id,
-        seq: z.number().int(),
-        type: z.string(),
-        content: z.string().nullish(),
-      }),
-    ),
+    z.array(taskChunk),
     undefined,
     signal,
   );
@@ -204,6 +213,10 @@ export async function issue(api: API, key: string, signal: AbortSignal) {
     z.object({
       id,
       identifier: z.string(),
+      workspace_id: id.optional(),
+      assignee_id: id.nullish(),
+      assignee_type: z.string().nullish(),
+      status_category: z.string().nullish(),
       title: z.string(),
       status: z.string(),
     }),

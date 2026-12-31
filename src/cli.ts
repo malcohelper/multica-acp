@@ -34,9 +34,10 @@ import { sessionMemory } from "./memory.js";
 
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
+import { issueMode } from "./issue-mode.js";
 const VERSION = "0.7.2";
 const HELP_COMMANDS =
-  "/mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
+  "/mc issue KEY · /mc resume · /mc steer TEXT · /mc cancel · /mc chat · /mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
@@ -46,7 +47,7 @@ async function main() {
   }
   if (["--help", "-h", "help"].includes(command)) {
     console.log(
-      "multica-acp agents | setup [--agent ID_OR_NAME] | doctor | serve [--agent ID_OR_NAME]\nUses Multica CLI credentials. Text sent via ACP goes to the selected remote chat agent.",
+      "multica-acp agents | setup [--agent ID_OR_NAME] | doctor | serve [--agent ID_OR_NAME]\nUses Multica CLI credentials. Chat is the default. Use /mc issue KEY for visible issue comments.",
     );
     return;
   }
@@ -211,6 +212,7 @@ async function main() {
       ? "[Multica] Previous remote chat was deleted (404). Recent local turns will accompany the next message.\n\n"
       : DELETED_NOTICE;
   }
+  const issues = issueMode(db, api, agent, realtime);
   async function restore(sessionId: string, cwd: string, replay: boolean) {
     const row = db
       .prepare(
@@ -223,8 +225,8 @@ async function main() {
         "Unknown session for this workspace, directory or agent",
       );
     const remote = String(row.remote ?? "");
-    if (!remote) {
-      loaded.set(sessionId, "");
+    if (issues.read(sessionId) || !remote) {
+      loaded.set(sessionId, remote);
       return {};
     }
     try {
@@ -313,7 +315,8 @@ async function main() {
         );
       if (incoming) {
         content = incoming.request;
-        transfer.stage(sessionId, incoming);
+        if (!issues.read(sessionId) && !/^(?:mc:|\/mc) +issue\b/.test(content))
+          transfer.stage(sessionId, incoming);
       }
       if (!content.trim()) throw new acp.RequestError(-32000, "Empty prompt");
       const ctl = new AbortController();
@@ -325,6 +328,34 @@ async function main() {
       try {
         const say = async (text: string) =>
           emit(sessionId, { id: "local", role: "assistant", content: text });
+        const think = async (text: string) => {
+          if (!text) return;
+          await conn.client.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "agent_thought_chunk",
+              content: { type: "text", text },
+            },
+          });
+        };
+        const toolCall = async (call: acp.ToolCall) => {
+          await conn.client.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              ...call,
+            },
+          });
+        };
+        const toolUpdate = async (update: acp.ToolCallUpdate) => {
+          await conn.client.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              ...update,
+            },
+          });
+        };
         if (
           incoming &&
           !incoming.entries.length &&
@@ -393,6 +424,28 @@ async function main() {
         );
         let sharedFiles: Snapshot[] = [];
         content = unwrapDelegateCommand(content).replace(/^mc:(?=\s|$)/, "/mc");
+        const issueReply = await issues.handle({
+          download: (file) =>
+            viewer.view(sessionId, file, signal, allow, false),
+          previewImage: (file) => viewer.viewImage(sessionId, file, signal),
+          cachedFile: (file) => viewer.cached(sessionId, file),
+          session: sessionId,
+          content,
+          plain:
+            standalone &&
+            prompt.every((p) => p.type === "text") &&
+            (!incoming || /^\/mc issue /.test(content)),
+          signal,
+          say,
+          think,
+          toolCall,
+          toolUpdate,
+          allow,
+        });
+        if (issueReply !== null) {
+          if (issueReply) await say(issueReply);
+          return { stopReason: "end_turn" as const };
+        }
         let slots = 4;
         const show = async (files: Attachment[]) => {
           const rendered: string[] = [];

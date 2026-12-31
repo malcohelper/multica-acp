@@ -90,7 +90,29 @@ Pinned paths stay local in SQLite until you run `mc: file` and approve sharing. 
 
 ## Track work
 
-> **Private chat and issue activity are separate.** Linking saves a local reference. To request work that appears on the issue, use `mc: post`. Issue readers can see that comment and the mention may start a run.
+### Issue Mode (opt-in)
+
+Use a fresh ACP thread without another external issue mirror or bridge. Select the agent already assigned to the open issue and enter `mc: issue DEV-42` or `/mc issue DEV-42`. Approving this request authorizes subsequent plain-text prompts in the session to become **comments visible to issue readers**, mentioning the selected agent. Binding alone posts nothing. Keep secrets out of prompts. Check `mc: status` after switching clients or threads. Bindings are local to the ACP session and installation.
+
+The adapter wakes via WebSocket (with polling fallback) and tracks issue runs for the selected agent and returned comment ID. It streams assistant text, native ACP thinking (`agent_thought_chunk`), and sanitized tool progress (`tool_call` / `tool_call_update`), skips raw tool outputs, omits local `locations` on remote container image reads so editors do not render broken local image placeholders, and keeps a local run cursor. Verified raster image attachments (`PNG`, `JPEG`, `GIF`, `WEBP`, up to 5 MiB and 8 per turn, checked by magic bytes) on the agent's final reply are cached locally for inline preview (`MULTICA_ACP_AUTO_IMAGES=0` disables auto-download; non-image files stay behind explicit `mc: download ID` cards). It does not open a remote chat in this mode. New prompts are blocked while a turn is outstanding. Keep other issue writers and external mirrors separate to avoid duplicate triggers.
+
+| Command | Action |
+| --- | --- |
+| `mc: status` | Show binding and pending task |
+| `mc: runs`, `mc: usage` | Show issue totals and recent runs. Missing usage may be unreported. |
+| `mc: history` | Show up to ten recent comments |
+| `mc: files`, `mc: download ID` | List or fetch issue attachments |
+| `mc: resume` | Follow the pending turn after local Stop, timeout or restart |
+| `mc: steer TEXT` | Request permission to supplement a tracked, eligible run after local Stop |
+| `mc: cancel` | Request confirmation to cancel a dedicated tracked run. Resume to check its outcome. |
+| `mc: detach` | Forget the pending turn locally, leaving remote work alone |
+| `mc: chat`, `mc: unlink` | Leave Issue Mode once the pending turn is resolved. Unlink also clears the legacy link. |
+
+If the POST response was lost, check the issue first. Resending the same prompt while the post is unconfirmed reuses its idempotency key. A new session or a detached turn cannot recover that key. Automatic retries of failed executions, attachment uploads and forwarding local context are disabled. Use a new explicit prompt for further work after a terminal result.
+
+### Legacy Chat Mode
+
+`mc: link` still saves a local reference only. Use `mc: post` for a single approved issue comment. Normal chat prompts continue to use Multica Chat.
 
 Send each command separately. The equivalent slash syntax also works, for example `/mc usage`.
 
@@ -133,6 +155,7 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 | `MULTICA_ACP_MEMORY=0` | Default recovery to off for sessions without an explicit memory setting or saved turns |
 | `MULTICA_ACP_CACHE=1`                                         | Opt in to plaintext transcript snapshots. Enable only where permitted                                                                         |
 | `MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1`                        | Forward T3 Code's outer `<t3_code_instructions>` / `<runtime_info>` / `<pull_request_linking>` wrapper verbatim instead of stripping it       |
+| `MULTICA_ACP_AUTO_IMAGES=0`                                   | Disable automatic local caching and inline preview of verified raster image attachments on Issue Mode agent replies                           |
 
 Never put credentials in command arguments. Run setup again after switching workspaces. SQLite stores local session mappings, pinned context paths, issue links and last task IDs. Loading replays remote history. Resuming reconnects without replay. Both need server access.
 

@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { chatSync, download } from "../dist/chat.js";
+import {
+  chatSync,
+  download,
+  isImageFilename,
+  isValidImageBytes,
+} from "../dist/chat.js";
 
 test("resume catches web messages and late attachments once across restarts", async () => {
   const db = new DatabaseSync(":memory:");
@@ -78,4 +83,29 @@ test("T3 preview includes an openable file and bounded document text", () => {
   );
   assert.ok(binary.includes("/tmp/doc.pdf"));
   assert.doesNotMatch(binary, /private binary/);
+});
+
+test("image filename and magic-byte validators accept raster images and reject scripts/garbage", () => {
+  assert.equal(isImageFilename("tc02-revisit-bars.png"), true);
+  assert.equal(isImageFilename("shot.JPG"), true);
+  assert.equal(isImageFilename("demo.webp"), true);
+  assert.equal(isImageFilename("anim.gif"), true);
+  assert.equal(isImageFilename("vector.svg"), false);
+  assert.equal(isImageFilename("report.md"), false);
+
+  const png = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+  ]);
+  const jpg = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  ]);
+  const gif = Buffer.from("GIF89a000000");
+  const webp = Buffer.from("RIFF0000WEBP");
+  assert.equal(isValidImageBytes(png), true);
+  assert.equal(isValidImageBytes(jpg), true);
+  assert.equal(isValidImageBytes(gif), true);
+  assert.equal(isValidImageBytes(webp), true);
+  assert.equal(isValidImageBytes(Buffer.from("<svg><script/></svg>")), false);
+  assert.equal(isValidImageBytes(Buffer.from("not an image at all")), false);
+  assert.equal(isValidImageBytes(Buffer.from([0x89, 0x50])), false);
 });

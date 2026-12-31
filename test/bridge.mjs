@@ -35,6 +35,13 @@ test(
       size_bytes: 13,
       download_url: "https://example.org/private-signed-link",
     };
+    let creates = 0,
+      mode = false,
+      keys = [],
+      wrong = false,
+      closed = false,
+      stopped = false,
+      cancelled = false;
     let sends = 0,
       posts = 0,
       polls = 0,
@@ -61,6 +68,7 @@ test(
       if (req.url === "/page") return res.end(html);
       if (req.url === "/blob") return res.end("Hello world!\n");
       if (req.url === "/api/chat/sessions") {
+        creates++;
         assert.equal(JSON.parse(body).agent_id, "a");
         return reply({ id: "chat" });
       }
@@ -69,8 +77,103 @@ test(
           id: "iss",
           identifier: "ABC-1",
           title: "Fix",
+          assignee_type: "agent",
+          assignee_id: wrong ? "b" : "a",
+          status_category: closed ? "done" : "todo",
+          workspace_id: "workspace",
           status: "todo",
         });
+      if (mode && req.url === "/api/issues/iss/task-runs")
+        return reply(
+          keys.length
+            ? [
+                {
+                  id: "other",
+                  agent_id: "b",
+                  trigger_comment_id: "trigger",
+                  status: "completed",
+                  result: "wrong",
+                },
+                {
+                  id: "issueTask",
+                  can_supplement: true,
+                  agent_id: "a",
+                  trigger_comment_id: "trigger",
+                  status: cancelled
+                    ? "cancelled"
+                    : stopped
+                      ? "running"
+                      : "completed",
+                },
+              ]
+            : [],
+        );
+      if (mode && req.url === "/api/tasks/issueTask/cancel") {
+        cancelled = true;
+        res.writeHead(204);
+        return res.end();
+      }
+      if (mode && req.url?.startsWith("/api/tasks/issueTask/messages"))
+        return reply([
+          {
+            task_id: "issueTask",
+            seq: 1,
+            type: "thinking",
+            content: "checking runtime preflight",
+          },
+          {
+            task_id: "issueTask",
+            seq: 2,
+            type: "tool_use",
+            call_id: "call-bash-1",
+            tool: "Bash",
+            input: {
+              command: "bash check.sh",
+              description: "Run preflight check",
+            },
+          },
+          {
+            task_id: "issueTask",
+            seq: 3,
+            type: "tool_result",
+            call_id: "call-bash-1",
+            tool: "Bash",
+            output: "secret output",
+            content: "secret output",
+          },
+          { task_id: "issueTask", seq: 4, type: "text", content: "progress" },
+          { task_id: "other", seq: 5, type: "text", content: "wrong" },
+        ]);
+      if (mode && req.url === "/api/issues/iss/comments") {
+        if (req.method === "GET")
+          return reply([
+            {
+              id: "reply",
+              source_task_id: "issueTask",
+              author_id: "a",
+              content: "finished",
+              attachments: [attachment],
+            },
+          ]);
+        if (JSON.parse(body).steer_task_ids) {
+          assert.deepEqual(JSON.parse(body).steer_task_ids, ["issueTask"]);
+          assert.equal(
+            JSON.parse(body).content,
+            "[@Agent](mention://agent/a) refine",
+          );
+          return reply({ id: "steered" });
+        }
+        assert.equal(
+          JSON.parse(body).content,
+          "[@Agent](mention://agent/a) check the issue",
+        );
+        keys.push(req.headers["idempotency-key"]);
+        if (keys.length === 1) {
+          res.writeHead(503);
+          return res.end();
+        }
+        return reply({ id: "trigger" });
+      }
       if (req.url === "/api/issues/iss/task-runs")
         return reply([{ id: "abc", status: "running" }]);
       if (req.url === "/api/issues/iss/usage")
@@ -205,6 +308,8 @@ test(
       async function call(method, params, approve = false) {
         write(method, params, ++n);
         const updates = [];
+        const thoughts = [];
+        const toolEvents = [];
         for (;;) {
           const msg = JSON.parse((await lines.next()).value);
           if (msg.method === "session/request_permission") {
@@ -222,8 +327,18 @@ test(
             );
             continue;
           }
-          if (msg.id === n) return { ...msg, updates };
-          updates.push(msg.params.update.content.text);
+          if (msg.id === n) return { ...msg, updates, thoughts, toolEvents };
+          const upd = msg.params.update;
+          if (upd.sessionUpdate === "agent_thought_chunk") {
+            thoughts.push(upd.content.text);
+          } else if (
+            upd.sessionUpdate === "tool_call" ||
+            upd.sessionUpdate === "tool_call_update"
+          ) {
+            toolEvents.push(upd);
+          } else {
+            updates.push(upd.content.text);
+          }
         }
       }
       assert.equal(
@@ -381,6 +496,81 @@ test(
     b.write("session/cancel", { sessionId });
     assert.equal((await wait).result.stopReason, "cancelled");
     assert.equal(sends, 6);
+    mode = true;
+    const sid = (await b.call("session/new", opts)).result.sessionId;
+    const send = (client, text, approve = false) =>
+      client.call(
+        "session/prompt",
+        { ...prompt(text), sessionId: sid },
+        approve,
+      );
+    const before = creates;
+    assert.ok((await send(b, "mc: issue ABC-1")).error);
+    wrong = true;
+    assert.ok((await send(b, "mc: issue ABC-1", true)).error);
+    wrong = false;
+    assert.match(
+      (await send(b, "mc: issue ABC-1", true)).updates.join(""),
+      /enabled/,
+    );
+    closed = true;
+    assert.ok((await send(b, "test")).error);
+    closed = false;
+    assert.ok((await send(b, "/mc file nope")).error);
+    assert.ok((await send(b, "check the issue")).error);
+    assert.ok((await send(b, "other text")).error);
+    const issueTurn = await send(b, "check the issue");
+    const output = issueTurn.updates.join("");
+    const thoughtText = issueTurn.thoughts.join("");
+    assert.match(output, /progress.*finished.*hello.md/s);
+    assert.doesNotMatch(output, /wrong|secret output|\[Bash\]|Posted comment/);
+    assert.match(thoughtText, /Posted comment trigger/);
+    assert.match(thoughtText, /checking runtime preflight/);
+    assert.equal(issueTurn.toolEvents.length, 2);
+    assert.equal(issueTurn.toolEvents[0].sessionUpdate, "tool_call");
+    assert.equal(issueTurn.toolEvents[0].toolCallId, "call-bash-1");
+    assert.equal(issueTurn.toolEvents[0].kind, "execute");
+    assert.equal(issueTurn.toolEvents[0].title, "Bash · Run preflight check");
+    assert.equal(issueTurn.toolEvents[0].status, "in_progress");
+    assert.equal(issueTurn.toolEvents[1].sessionUpdate, "tool_call_update");
+    assert.equal(issueTurn.toolEvents[1].toolCallId, "call-bash-1");
+    assert.equal(issueTurn.toolEvents[1].status, "completed");
+    assert.doesNotMatch(JSON.stringify(issueTurn.toolEvents), /secret output/);
+    assert.equal(keys.length, 2);
+    assert.ok(keys[0]);
+    assert.equal(keys[0], keys[1]);
+    keys = [];
+    stopped = true;
+    await send(b, "check the issue");
+    const watching = send(b, "check the issue");
+    await new Promise((r) => setTimeout(r, 250));
+    b.write("session/cancel", { sessionId: sid });
+    assert.equal((await watching).result.stopReason, "cancelled");
+    assert.equal(cancelled, false);
+    b.p.stdin.end();
+    await once(b.p, "exit");
+    const c = await start();
+    assert.ok(
+      (await c.call("session/load", { ...opts, sessionId: sid })).result,
+    );
+    assert.match((await send(c, "/mc status")).updates.join(""), /issueTask/);
+    assert.ok((await send(c, "/mc chat")).error);
+    assert.ok((await send(c, "/mc steer refine")).error);
+    assert.match(
+      (await send(c, "/mc steer refine", true)).updates.join(""),
+      /steered/,
+    );
+    assert.match((await send(c, "/mc files")).updates.join(""), /hello.md/);
+    assert.ok((await send(c, "/mc cancel")).error);
+    assert.equal(cancelled, false);
+    await send(c, "/mc cancel", true);
+    assert.equal(cancelled, true);
+    const resumed = (await send(c, "/mc resume")).updates.join("");
+    assert.match(resumed, /cancelled/);
+    assert.doesNotMatch(resumed, /progress/);
+    assert.equal(creates, before);
+    assert.equal(keys.length, 2);
+    assert.match((await send(c, "/mc chat")).updates.join(""), /Chat Mode/);
   },
 );
 
@@ -714,5 +904,283 @@ test(
     assert.equal(created, 1);
     assert.match((await ask(b, "again")).updates.join(""), /ok from lazy-1/);
     assert.equal(created, 1);
+  },
+);
+
+test(
+  "Issue Mode omits local locations on remote image Read and auto-renders verified image attachments",
+  { timeout: 15000 },
+  async (t) => {
+    const home = mkdtempSync(join(tmpdir(), "multica-img-"));
+    const fakePng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      0x49, 0x48, 0x44, 0x52,
+    ]);
+    const badPng = Buffer.from("definitely not a png payload");
+    let pngDownloads = 0;
+    let posted = false;
+
+    const server = createServer(async (req, res) => {
+      if (req.url?.startsWith("/ws?")) {
+        res.statusCode = 404;
+        return res.end();
+      }
+      assert.equal(req.headers.authorization, "Bearer test-only");
+      assert.equal(req.headers["x-workspace-id"], "workspace");
+      const reply = (x) => res.end(JSON.stringify(x));
+      let body = "";
+      for await (const part of req) body += part;
+      const port = server.address().port;
+
+      if (req.url === "/api/agents") return reply([{ id: "a", name: "Test" }]);
+      if (req.url === "/api/issues/ABC-2" || req.url === "/api/issues/iss-img")
+        return reply({
+          id: "iss-img",
+          identifier: "ABC-2",
+          title: "Image pilot",
+          assignee_type: "agent",
+          assignee_id: "a",
+          status_category: "in_progress",
+          workspace_id: "workspace",
+          status: "in_progress",
+        });
+      if (req.url === "/api/issues/iss-img/task-runs")
+        return reply(
+          posted
+            ? [
+                {
+                  id: "run-img",
+                  agent_id: "a",
+                  trigger_comment_id: "trig-img",
+                  status: "completed",
+                },
+              ]
+            : [],
+        );
+      if (req.url?.startsWith("/api/tasks/run-img/messages"))
+        return reply([
+          {
+            task_id: "run-img",
+            seq: 1,
+            type: "tool_use",
+            call_id: "call-read-img",
+            tool: "Read",
+            input: {
+              file_path:
+                "/home/multica/workspaces/sit-abc/workdir/evidence/b/tc02-table.png",
+            },
+          },
+          {
+            task_id: "run-img",
+            seq: 2,
+            type: "tool_result",
+            call_id: "call-read-img",
+            tool: "Read",
+            output: "[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"data\":\"truncated",
+            output_truncated: true,
+          },
+          {
+            task_id: "run-img",
+            seq: 3,
+            type: "tool_use",
+            call_id: "call-read-code",
+            tool: "Read",
+            input: {
+              file_path: "/home/multica/workspaces/sit-abc/src/index.ts",
+            },
+          },
+          {
+            task_id: "run-img",
+            seq: 4,
+            type: "tool_result",
+            call_id: "call-read-code",
+            tool: "Read",
+            output: "export const ok = true;",
+          },
+          {
+            task_id: "run-img",
+            seq: 5,
+            type: "text",
+            content: "All 6 TCs passed.",
+          },
+        ]);
+      if (req.url === "/api/issues/iss-img/comments") {
+        if (req.method === "POST") {
+          posted = true;
+          return reply({ id: "trig-img" });
+        }
+        return reply([
+          {
+            id: "reply-img",
+            source_task_id: "run-img",
+            author_id: "a",
+            content: "All 6 TCs passed.",
+            attachments: [
+              {
+                id: "att-png",
+                filename: "tc02-revisit-bars.png",
+                size_bytes: fakePng.length,
+              },
+              {
+                id: "att-bad",
+                filename: "corrupt.png",
+                size_bytes: badPng.length,
+              },
+              {
+                id: "att-md",
+                filename: "report.md",
+                size_bytes: 12,
+              },
+            ],
+          },
+        ]);
+      }
+      if (req.url === "/api/attachments/att-png")
+        return reply({
+          id: "att-png",
+          url: `http://127.0.0.1:${port}/api/attachments/att-png/download`,
+          size_bytes: fakePng.length,
+        });
+      if (req.url === "/api/attachments/att-png/download") {
+        pngDownloads++;
+        res.setHeader("content-type", "image/png");
+        return res.end(fakePng);
+      }
+      if (req.url === "/api/attachments/att-bad")
+        return reply({
+          id: "att-bad",
+          url: `http://127.0.0.1:${port}/api/attachments/att-bad/download`,
+          size_bytes: badPng.length,
+        });
+      if (req.url === "/api/attachments/att-bad/download")
+        return res.end(badPng);
+      res.statusCode = 404;
+      res.end();
+    });
+    server.on("upgrade", (_req, socket) => {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      socket.destroy();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => {
+      server.closeAllConnections?.();
+      server.close();
+      rmSync(home, { recursive: true, force: true });
+    });
+
+    const start = async (extraEnv = {}) => {
+      const p = spawn(
+        process.execPath,
+        ["dist/cli.js", "serve", "--agent", "Test"],
+        {
+          env: {
+            ...process.env,
+            MULTICA_ACP_CONFIG: join(home, "none"),
+            MULTICA_TOKEN: "test-only",
+            MULTICA_WORKSPACE_ID: "workspace",
+            MULTICA_SERVER_URL: "http://127.0.0.1:" + server.address().port,
+            MULTICA_ACP_HOME: home,
+            ...extraEnv,
+          },
+        },
+      );
+      t.after(() => p.kill());
+      const lines = createInterface({ input: p.stdout })[
+        Symbol.asyncIterator
+      ]();
+      let n = 0;
+      async function call(method, params, approve = false) {
+        const id = ++n;
+        p.stdin.write(
+          JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n",
+        );
+        const updates = [];
+        const toolEvents = [];
+        for (;;) {
+          const msg = JSON.parse((await lines.next()).value);
+          if (msg.id === id) return { ...msg, updates, toolEvents };
+          if (msg.method === "session/request_permission") {
+            p.stdin.write(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  outcome: {
+                    outcome: "selected",
+                    optionId: approve ? "yes" : "no",
+                  },
+                },
+              }) + "\n",
+            );
+            continue;
+          }
+          const u = msg.params?.update;
+          if (u?.sessionUpdate === "agent_message_chunk")
+            updates.push(u.content.text);
+          else if (
+            u?.sessionUpdate === "tool_call" ||
+            u?.sessionUpdate === "tool_call_update"
+          )
+            toolEvents.push(u);
+        }
+      }
+      await call("initialize", { protocolVersion: 1, clientCapabilities: {} });
+      return { call, p };
+    };
+
+    const a = await start();
+    const { sessionId } = (
+      await a.call("session/new", { cwd: home, mcpServers: [] })
+    ).result;
+    const send = (text, approve = false) =>
+      a.call(
+        "session/prompt",
+        { sessionId, prompt: [{ type: "text", text }] },
+        approve,
+      );
+
+    assert.match((await send("/mc issue ABC-2", true)).updates.join(""), /enabled/);
+    // No permission prompt should be required for auto-previewing verified image attachments
+    const turn = await send("Verify UI");
+    const out = turn.updates.join("");
+
+    // Fix 1: Remote container image Read has NO local locations / rawInput.path
+    const imgCall = turn.toolEvents.find(
+      (e) => e.sessionUpdate === "tool_call" && e.toolCallId === "call-read-img",
+    );
+    assert.ok(imgCall);
+    assert.equal(imgCall.kind, "read");
+    assert.equal(imgCall.title, "Read · evidence/b/tc02-table.png");
+    assert.equal(imgCall.locations, undefined);
+    assert.equal(imgCall.rawInput?.path, undefined);
+    assert.equal(imgCall.rawInput?.remotePath, "evidence/b/tc02-table.png");
+
+    // Non-image Read still carries locations
+    const codeCall = turn.toolEvents.find(
+      (e) => e.sessionUpdate === "tool_call" && e.toolCallId === "call-read-code",
+    );
+    assert.ok(codeCall);
+    assert.deepEqual(codeCall.locations, [
+      { path: "/home/multica/workspaces/sit-abc/src/index.ts" },
+    ]);
+
+    // Fix 2: Real PNG auto-downloaded and rendered inline; text not duplicated
+    assert.equal(out.split("All 6 TCs passed.").length, 2);
+    const imgMatch = out.match(/!\[tc02-revisit-bars\.png\]\((.+tc02-revisit-bars\.png)\)/);
+    assert.ok(imgMatch, `expected inline markdown image in:\n${out}`);
+    assert.deepEqual(readFileSync(imgMatch[1]), fakePng);
+    assert.equal(pngDownloads, 1);
+
+    // Invalid PNG bytes & non-image files fall back safely to download cards
+    assert.match(out, /corrupt\.png[\s\S]*mc: download att-bad/);
+    assert.doesNotMatch(out, /!\[corrupt\.png\]/);
+    assert.match(out, /report\.md[\s\S]*mc: download att-md/);
+
+    // /mc files reuses cached PNG preview without re-downloading
+    const filesOut = (await send("/mc files")).updates.join("");
+    assert.ok(filesOut.includes(imgMatch[0]));
+    assert.equal(pngDownloads, 1);
+    assert.match(filesOut, /report\.md/);
   },
 );
