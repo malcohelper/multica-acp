@@ -141,7 +141,7 @@ Send each command separately. The equivalent slash syntax also works, for exampl
 | `mc: runs`                        | Issue status, up to ten runs, aggregate tokens and unreported run count                                      |
 | `mc: unlink`                      | Clear the association                                                                                        |
 
-The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with task scope subscription) to stream sequenced text events and wake immediately when a run finishes. If WebSocket is unavailable or drops, it falls back automatically to polling and reconciles with the completed reply. Ordinary chat is excluded from [project-filtered analytics](https://multica.ai/docs/analytics).
+The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with task scope subscription) to stream sequenced text events and wake immediately when a run finishes. If WebSocket authentication times out or the connection drops, the adapter falls back to polling and retries while tasks are watched. Retry delays grow from 1 to 30 seconds. Native shell JSON stays intact after filtering. MCP content blocks are decoded for display. Ordinary chat is excluded from [project-filtered analytics](https://multica.ai/docs/analytics).
 
 ## Privacy and permissions
 

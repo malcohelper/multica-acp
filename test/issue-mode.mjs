@@ -197,3 +197,18 @@ test("same-name calls finish by ID, ignore unknown results and close every missi
     "end-r:2",
   ]);
 });
+
+test("Bash preserves JSON text and keeps unrelated -p arguments filtered", async () => {
+  const { formatToolResult, formatToolCall } = await import("../dist/issue-mode.js");
+  for (const output of ['{"status":"ok","text":"item","count":2}', '[1,2]', '["red","blue"]', '"value"']) {
+    const result = formatToolResult("r", {tool:"Bash",call_id:"one",output});
+    assert.equal(result.content[0].content.text,output);
+  }
+  const visible = "cd /home/multica/task-31977f328649; mkdir -p build";
+  const call = command => formatToolCall("r",{seq:1, tool:"Bash", input:{command}});
+  assert.equal(call(visible).rawInput.command,visible);
+  assert.match(call(visible).title,/mkdir -p build/);
+  for (const command of ["mkdir -p build && client -p HIDDEN","mkdir -p build; TOKEN=HIDDEN","client -p HIDDEN"]) {
+    assert.doesNotMatch(JSON.stringify(call(command)),/HIDDEN/);
+  }
+});

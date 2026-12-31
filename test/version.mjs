@@ -214,7 +214,10 @@ test(
         prompt: [{ type: "text", text: "/mc:status" }],
       })
     ).texts.join("");
-    assert.match(statusBefore, new RegExp(`\\| Adapter \\| v${VERSION.replace(/\./g, "\\.")} \\|`));
+    assert.match(
+      statusBefore,
+      new RegExp(`\\| Adapter \\| v${VERSION.replace(/\./g, "\\.")} \\|`),
+    );
     assert.doesNotMatch(statusBefore, /Adapter update installed/);
 
     // 2. Simulate `npm install -g multica-acp@9.9.0` repointing bin symlink while process runs!
@@ -268,3 +271,10 @@ test(
     assert.match(issueStatus, /Adapter update installed \(`v9\.9\.0`\)/);
   },
 );
+
+test("compare prerelease identifiers numerically and in ASCII order", () => {
+  assert.equal(compareSemver("1.0.0-rc.10", "1.0.0-rc.2"), 1);
+  assert.equal(compareSemver("1.0.0-rc", "1.0.0-rc.1"), -1);
+  assert.equal(compareSemver("1.0.0-1", "1.0.0-alpha"), -1);
+  assert.equal(compareSemver("1.0.0-A", "1.0.0-a"), -1);
+});
