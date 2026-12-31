@@ -1161,7 +1161,7 @@ async function main() {
           } else if (ev.type === "tool_result") {
             const id = ev.call_id || [...openTools].find(([, name]) => !ev.tool || ev.tool === name)?.[0];
             if (!id || !openTools.has(id)) return;
-            const update = formatToolResult(sent.task_id, { ...ev, call_id: id }, new Map());
+            const update = formatToolResult(sent.task_id, { ...ev, tool: ev.tool || openTools.get(id), call_id: id }, new Map());
             if (!update) return;
             seenTools.add(ev.seq);
             openTools.delete(id);

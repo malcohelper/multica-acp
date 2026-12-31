@@ -183,6 +183,16 @@ export function formatToolCall(
   };
 }
 
+function filterCommandOutput(value: string) {
+  return value
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .replace(/-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi, "[redacted]")
+    .split(/\r?\n/)
+    .map(line => SECRET_RE.test(line) || /(?:^|\s)(?:-p\s+\S+|Basic\s+[\w+/=]+)|AKIA[A-Z0-9]{16}|xox[baprs]-|eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(line)
+      ? "[redacted]" : line)
+    .join("\n");
+}
+
 export function formatToolResult(
   taskId: string,
   event: TaskChunk,
@@ -198,27 +208,34 @@ export function formatToolResult(
     if (v === toolCallId) openCalls.delete(k);
   }
 
-  const rawOut =
-    typeof event.output === "string"
-      ? event.output
-      : typeof event.content === "string"
-        ? event.content
-        : "";
-  const exitMatch = rawOut.match(/^Exit code[: ]+(-?\d+)/im);
-  const exitCode = exitMatch ? Number(exitMatch[1]) : 0;
-  const failed = exitCode !== 0;
-  const summary = failed
-    ? `Failed (exit code ${exitCode})${event.output_truncated ? " · output truncated" : ""}`
-    : `Completed${event.output_truncated ? " · output truncated" : ""}`;
+  const data = asRecord(event.output);
+  const stdout = event.stdout ?? data?.stdout;
+  const stderr = event.stderr ?? data?.stderr;
+  const streams = [
+    typeof stdout === "string" && stdout ? "[stdout]\n" + stdout : "",
+    typeof stderr === "string" && stderr ? "[stderr]\n" + stderr : "",
+  ].filter(Boolean);
+  const rawOut = streams.join("\n") ||
+    (typeof event.output === "string" ? event.output : event.content ?? "");
+  const code = event.exit_code ?? data?.exit_code ?? data?.exitCode;
+  const match = rawOut.match(/^Exit code[: ]+(-?\d+)/im);
+  const exitCode = typeof code === "number" && Number.isInteger(code)
+    ? code : match ? Number(match[1]) : undefined;
+  const failed = exitCode !== undefined && exitCode !== 0;
+  const summary = failed ? `Failed (exit code ${exitCode})` : "Completed";
+  const showOutput = mapToolKind(event.tool) === "execute" &&
+    process.env.MULTICA_ACP_COMMAND_OUTPUT !== "0";
+  const text = (showOutput && rawOut ? filterCommandOutput(rawOut) : summary) +
+    (event.output_truncated ? "\n[Output truncated by Multica]" : "");
 
   return {
     toolCallId,
     status: failed ? "failed" : "completed",
-    ...(exitMatch ? { rawOutput: { exitCode } } : {}),
+    ...(exitCode !== undefined ? { rawOutput: { exitCode } } : {}),
     content: [
       {
         type: "content",
-        content: { type: "text", text: summary },
+        content: { type: "text", text },
       },
     ],
   };
