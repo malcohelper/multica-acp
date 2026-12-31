@@ -1,5 +1,7 @@
 # multica-acp
 
+[![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
+
 Chat with your existing Multica agent inside T3 Code or any ACP v1 editor. Stream replies over WebSocket (with polling fallback), keep a thread open across restarts, share multiple local files, review unified diffs and check usage without leaving the editor.
 
 [Interactive overview](https://malcohelper.github.io/multica-acp/#features) · [Feature details](https://malcohelper.github.io/multica-acp/#details) · [npm](https://www.npmjs.com/package/multica-acp) · [Releases](https://github.com/malcohelper/multica-acp/releases) · [Privacy](#privacy-and-permissions)
