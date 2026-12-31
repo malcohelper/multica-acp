@@ -105,43 +105,94 @@ export function chatSync(db: DatabaseSync) {
 }
 
 const max = 20 * 1024 * 1024;
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp)$/i;
+
+export function isImageFilename(filename: string): boolean {
+  return IMAGE_EXT_RE.test(filename);
+}
+
+export function isValidImageBytes(data: Buffer): boolean {
+  if (data.length < 12) return false;
+  // PNG
+  if (
+    data[0] === 0x89 &&
+    data[1] === 0x50 &&
+    data[2] === 0x4e &&
+    data[3] === 0x47 &&
+    data[4] === 0x0d &&
+    data[5] === 0x0a &&
+    data[6] === 0x1a &&
+    data[7] === 0x0a
+  )
+    return true;
+  // JPEG
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return true;
+  // GIF87a / GIF89a
+  if (
+    data[0] === 0x47 &&
+    data[1] === 0x49 &&
+    data[2] === 0x46 &&
+    data[3] === 0x38 &&
+    (data[4] === 0x37 || data[4] === 0x39) &&
+    data[5] === 0x61
+  )
+    return true;
+  // WEBP (RIFF....WEBP)
+  if (
+    data[0] === 0x52 &&
+    data[1] === 0x49 &&
+    data[2] === 0x46 &&
+    data[3] === 0x46 &&
+    data[8] === 0x57 &&
+    data[9] === 0x45 &&
+    data[10] === 0x42 &&
+    data[11] === 0x50
+  )
+    return true;
+  return false;
+}
+
 export async function download(
   api: API,
   file: Attachment,
   signal: AbortSignal,
-  allow: (title: string, detail: string) => Promise<void>,
+  allow?: (title: string, detail: string) => Promise<void>,
   limit = max,
+  verify?: (data: Buffer) => boolean,
 ) {
   if ((file.size_bytes ?? 0) > limit) fail("Attachment exceeds 20 MiB");
   const label = name(file);
-  await allow(
-    "Download " + label,
-    "Save under " +
-      home +
-      " and show a preview in this thread. Only open files you trust.",
-  );
+  if (allow) {
+    await allow(
+      "Download " + label,
+      "Save under " +
+        home +
+        " and show a preview in this thread. Only open files you trust.",
+    );
+  }
   const meta = await api.get(
     "attachments/" + file.id,
     z.object({
       id: z.literal(file.id),
-      download_url: z.string(),
+      download_url: z.string().nullish(),
+      url: z.string().nullish(),
       size_bytes: z.coerce.number().int().nonnegative().nullish(),
     }),
     undefined,
     signal,
   );
+  const rawUrl = meta.download_url || meta.url;
   const expected = meta.size_bytes ?? file.size_bytes;
-  if (!meta.download_url || (expected ?? 0) > limit)
+  if (!rawUrl || (expected ?? 0) > limit)
     fail("Missing download URL or file exceeds 20 MiB");
-  const url = new URL(meta.download_url, api.c.server + "/");
+  const url = new URL(rawUrl, api.c.server + "/");
   const local = url.origin === new URL(api.c.server).origin;
   if (url.username || url.password || (!local && url.protocol !== "https:"))
     fail("Unsupported attachment URL");
-  const relative = local && /^\/(?!\/)/.test(meta.download_url);
   const res = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
-    headers: relative
+    headers: local
       ? {
           Authorization: "Bearer " + api.c.token,
           "X-Workspace-ID": api.c.workspace,
@@ -158,8 +209,9 @@ export async function download(
     chunks.push(bytes);
   }
   if (expected != null && expected !== size) fail("Incomplete attachment");
-  const path = join(mkdtempSync(resolve(home, "download-")), label);
   const data = Buffer.concat(chunks);
+  if (verify && !verify(data)) fail("Attachment content mismatch");
+  const path = join(mkdtempSync(resolve(home, "download-")), label);
   writeFileSync(path, data, { flag: "wx", mode: 0o600 });
   return { path, data };
 }
@@ -188,6 +240,7 @@ export function fileViewer(db: DatabaseSync, api: API) {
     }
   }
   return {
+    cached,
     replay(session: string, m: Message) {
       return display(
         m,
@@ -196,11 +249,42 @@ export function fileViewer(db: DatabaseSync, api: API) {
           .join("\n\n"),
       );
     },
+    async viewImage(
+      session: string,
+      file: Attachment,
+      signal: AbortSignal,
+      limit = 5 * 1024 * 1024,
+    ) {
+      if (!isImageFilename(file.filename)) return cards([file]);
+      const saved = cached(session, file);
+      if (saved) return saved;
+      if ((file.size_bytes ?? 0) > limit) return cards([file]);
+      try {
+        const { path, data } = await download(
+          api,
+          file,
+          signal,
+          undefined,
+          limit,
+          isValidImageBytes,
+        );
+        db.prepare("INSERT OR REPLACE INTO chat_downloads VALUES(?,?,?,?)").run(
+          session,
+          file.id,
+          path,
+          digest(data),
+        );
+        return preview(path, name(file), data);
+      } catch {
+        signal.throwIfAborted();
+        return cards([file]);
+      }
+    },
     async view(
       session: string,
       file: Attachment,
       signal: AbortSignal,
-      allow: Parameters<typeof download>[3],
+      allow: (title: string, detail: string) => Promise<void>,
       automatic: boolean,
     ) {
       const saved = cached(session, file);

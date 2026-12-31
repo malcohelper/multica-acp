@@ -9,8 +9,14 @@ const taskMessageSchema = z.object({
   task_id: z.string(),
   seq: z.number().int(),
   type: z.string(),
+  tool: z.string().nullish(),
+  call_id: z.string().nullish(),
+  input: z.unknown().optional(),
+  output: z.unknown().optional(),
+  output_truncated: z.boolean().nullish(),
   content: z.string().nullish(),
 });
+export type RealtimeTaskMessage = z.infer<typeof taskMessageSchema>;
 const chatEventSchema = z.object({
   chat_session_id: z.string().optional(),
   task_id: z.string().optional(),
@@ -21,6 +27,7 @@ export type RealtimeStatus = "connected" | "connecting" | "offline";
 export interface TaskWatcher {
   sessionId: string;
   onText: (seq: number, content: string) => void;
+  onEvent?: (msg: RealtimeTaskMessage) => void;
   onSignal: (kind: "message" | "done" | "failed" | "cancelled") => void;
 }
 
@@ -161,8 +168,11 @@ export class RealtimeClient {
           const msg = taskMessageSchema.safeParse(payload);
           if (!msg.success) return;
           const w = this.watchers.get(msg.data.task_id);
-          if (w && msg.data.type === "text" && msg.data.content) {
-            w.onText(msg.data.seq, msg.data.content);
+          if (w) {
+            w.onEvent?.(msg.data);
+            if (msg.data.type === "text" && msg.data.content) {
+              w.onText(msg.data.seq, msg.data.content);
+            }
           }
           return;
         }
