@@ -16,6 +16,10 @@ import {
 import { fail } from "./workspace.js";
 import { cards, isImageFilename, type Attachment } from "./chat.js";
 import type { RealtimeClient } from "./realtime.js";
+import {
+  formatStaleVersionNotice,
+  inspectAdapterVersion,
+} from "./version.js";
 
 const id = z.string().regex(/^[\w-]+$/);
 const run = z.object({
@@ -50,8 +54,14 @@ const terminal = new Set([
   "timed_out",
   "succeeded",
 ]);
+// Multica paths contain task-<id>, which otherwise matches the sk- token prefix.
 const SECRET_RE =
-  /(password|passwd|token|secret|(?:api|admin|access)[_-]?key|authorization|cookie|gh[pousr]_|github_pat_|npm_|mul_|bearer\s+\S+|glpat-\S+|sk-[A-Za-z0-9_-]{12,}|database[_-]?url|private[_-]?key|:\/\/[^/\s]+@)/i;
+  /(password|passwd|token|secret|(?:api|admin|access)[_-]?key|authorization|cookie|gh[pousr]_|github_pat_|npm_|mul_|bearer\s+\S+|glpat-\S+|(?<!ta)sk-[A-Za-z0-9_-]{12,}|database[_-]?url|private[_-]?key|:\/\/[^/\s]+@|(?:^|\s)(?:-p\s+\S+|Basic\s+[\w+/=]+)|AKIA[A-Z0-9]{16}|xox[baprs]-|eyJ[\w-]+\.[\w-]+\.[\w-]+)/i;
+
+const PEM_BLOCK_RE =
+  /-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi;
+
+const MAX_TOOL_TEXT_CHARS = 32_000;
 const REMOTE_IMAGE_EXT_RE =
   /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i;
 const MAX_AUTO_IMAGES = 8;
@@ -83,12 +93,91 @@ type Turn = {
 };
 
 function sanitizeLine(value: string, maxLen = 100): string {
-  // Reject the entire field before truncation, including quoted or multiline values.
+  // Reject the entire single-line field before truncation when it holds a secret.
   if (SECRET_RE.test(value)) return "[redacted]";
   return value
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLen);
+}
+
+export function sanitizeMultilineCommand(
+  value: string,
+  maxLen = MAX_TOOL_TEXT_CHARS,
+): string {
+  return filterCommandOutput(value.trim(), maxLen);
+}
+
+function isMcpTool(tool?: string | null): boolean {
+  return /^mcp__/i.test(tool || "");
+}
+
+function summarizeGenericInput(input: Record<string, unknown>): string {
+  const priorityKeys = [
+    "query",
+    "include_screenshot",
+    "path_or_id",
+    "url",
+    "uri",
+    "name",
+    "action",
+    "prompt",
+    "scope",
+  ];
+  const parts: string[] = [];
+  for (const key of priorityKeys) {
+    const val = input[key];
+    if (typeof val === "string" && val.trim()) {
+      const clean = sanitizeLine(val, 50);
+      if (clean && !parts.includes(clean)) parts.push(clean);
+    } else if (typeof val === "number" || typeof val === "boolean") {
+      parts.push(String(val));
+    }
+    if (parts.length >= 2) break;
+  }
+  if (!parts.length) {
+    for (const [k, val] of Object.entries(input)) {
+      if (SECRET_RE.test(k)) continue;
+      if (k === "project" && Object.keys(input).length > 1) continue;
+      if (typeof val === "string" && val.trim()) {
+        parts.push(sanitizeLine(val, 60));
+        break;
+      }
+    }
+  }
+  return parts.join(" · ");
+}
+
+function sanitizeInputObject(
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(input)) {
+    if (SECRET_RE.test(key)) {
+      out[key] = "[redacted]";
+    } else if (typeof val === "string") {
+      out[key] = SECRET_RE.test(val) ? "[redacted]" : val.slice(0, 4000);
+    } else if (
+      typeof val === "number" ||
+      typeof val === "boolean" ||
+      val === null
+    ) {
+      out[key] = val;
+    } else if (Array.isArray(val)) {
+      out[key] = val
+        .slice(0, 20)
+        .map((item) =>
+          typeof item === "string"
+            ? SECRET_RE.test(item)
+              ? "[redacted]"
+              : item.slice(0, 500)
+            : typeof item === "number" || typeof item === "boolean"
+              ? item
+              : "[object]",
+        );
+    }
+  }
+  return out;
 }
 
 function mapToolKind(tool?: string | null): acp.ToolKind {
@@ -120,19 +209,25 @@ export function formatToolCall(
   taskId: string,
   event: TaskChunk,
 ): acp.ToolCall {
-  const toolName = sanitizeLine(event.tool || "Tool", 64);
+  const rawToolName = event.tool || "Tool";
+  const toolName = sanitizeLine(rawToolName, 64);
   const toolCallId = event.call_id || `${taskId}:${event.seq}`;
   const kind = mapToolKind(toolName);
   const input = asRecord(event.input);
   let title = toolName;
   let locations: acp.ToolCallLocation[] | undefined;
   let rawInput: Record<string, unknown> | undefined;
+  let initialContent: acp.ToolCallContent[] | undefined;
 
   if (input) {
     const desc =
       typeof input.description === "string" ? sanitizeLine(input.description, 90) : "";
-    const cmd =
+    const cmdPreview =
       typeof input.command === "string" ? sanitizeLine(input.command, 90) : "";
+    const fullCmd =
+      typeof input.command === "string"
+        ? sanitizeMultilineCommand(input.command)
+        : "";
     const filePath =
       typeof input.file_path === "string"
         ? input.file_path
@@ -144,11 +239,39 @@ export function formatToolCall(
 
     if (kind === "execute") {
       if (desc) title = `${toolName} · ${desc}`;
-      else if (cmd) title = `${toolName} · ${cmd}`;
+      else if (cmdPreview) title = `${toolName} · ${cmdPreview}`;
+      const timeout =
+        typeof input.timeout === "number" && Number.isFinite(input.timeout)
+          ? input.timeout
+          : undefined;
       rawInput = {
         ...(desc ? { description: desc } : {}),
-        ...(cmd ? { command: cmd } : {}),
+        ...(fullCmd ? { command: fullCmd } : {}),
+        ...(timeout !== undefined ? { timeout } : {}),
       };
+      if (fullCmd) {
+        const runningNote =
+          timeout !== undefined
+            ? `Running on Multica (timeout ${Math.round(timeout / 1000)}s)…`
+            : "Running on Multica…";
+        initialContent = [
+          {
+            type: "content",
+            content: { type: "text", text: runningNote + "\n" + fullCmd },
+          },
+        ];
+      }
+    } else if (isMcpTool(rawToolName)) {
+      const sanitized = sanitizeInputObject(input);
+      const summary = summarizeGenericInput(sanitized);
+      if (summary) title = `${toolName} · ${summary}`;
+      if (Object.keys(sanitized).length) {
+        rawInput = sanitized;
+        initialContent = [{
+          type: "content",
+          content: { type: "text", text: "[input]\n" + JSON.stringify(sanitized, null, 2) },
+        }];
+      }
     } else if (filePath && !SECRET_RE.test(filePath)) {
       const shortPath = filePath.split("/").slice(-3).join("/");
       const isRemoteImage =
@@ -169,6 +292,14 @@ export function formatToolCall(
     } else if (desc) {
       title = `${toolName} · ${desc}`;
       rawInput = { description: desc };
+    } else {
+      const summary = summarizeGenericInput(input);
+      if (summary) title = `${toolName} · ${summary}`;
+      const sanitized = sanitizeInputObject(input);
+      if (Object.keys(sanitized).length) {
+        rawInput = sanitized;
+
+      }
     }
   }
 
@@ -180,17 +311,106 @@ export function formatToolCall(
     status: "in_progress",
     ...(locations ? { locations } : {}),
     ...(rawInput && Object.keys(rawInput).length ? { rawInput } : {}),
+    ...(initialContent ? { content: initialContent } : {}),
   };
 }
 
-function filterCommandOutput(value: string) {
-  return value
+function decodeEscapedJsonStringFragment(fragment: string): string {
+  // Best-effort unescape for JSON string values truncated mid-stream at 8 KiB by Multica.
+  let body = fragment.startsWith('"') ? fragment.slice(1) : fragment;
+  if (body.endsWith('"') && !body.endsWith('\\"')) body = body.slice(0, -1);
+  // Drop trailing incomplete backslash escape at truncation boundary.
+  body = body.replace(/\\(?:u[0-9a-fA-F]{0,3})?$/, "");
+  return body.replace(
+    /\\(["\\/bfnrt]|u[0-9a-fA-F]{4})/g,
+    (_m, esc: string) => {
+      if (esc === "n") return "\n";
+      if (esc === "r") return "\r";
+      if (esc === "t") return "\t";
+      if (esc === "b") return "\b";
+      if (esc === "f") return "\f";
+      if (esc.startsWith("u")) return String.fromCharCode(parseInt(esc.slice(1), 16));
+      return esc;
+    },
+  );
+}
+
+export function unwrapToolOutput(raw: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (
+      trimmed.startsWith('"') ||
+      trimmed.startsWith("[") ||
+      trimmed.startsWith("{")
+    ) {
+      try {
+        return unwrapToolOutput(JSON.parse(trimmed));
+      } catch {
+        // Multica truncates tool output strings around 8 KiB, leaving invalid JSON.
+        if (trimmed.startsWith('"')) {
+          return decodeEscapedJsonStringFragment(trimmed);
+        }
+        const mcpTextPrefix = trimmed.match(
+          /^\[\s*\{\s*"type"\s*:\s*"text"\s*,\s*"text"\s*:\s*("[\s\S]*)$/,
+        );
+        if (mcpTextPrefix) {
+          return decodeEscapedJsonStringFragment(mcpTextPrefix[1]);
+        }
+      }
+    }
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    const parts: string[] = [];
+    for (const item of raw) {
+      const obj = asRecord(item);
+      if (obj && obj.type === "text" && typeof obj.text === "string") {
+        parts.push(obj.text);
+      } else if (obj && obj.type === "image") {
+        parts.push("[image]");
+      } else {
+        parts.push(
+          typeof item === "string" ? item : JSON.stringify(item, null, 2),
+        );
+      }
+    }
+    return parts.join("\n\n");
+  }
+  const obj = asRecord(raw);
+  if (obj) {
+    const stdout = typeof obj.stdout === "string" ? obj.stdout : "";
+    const stderr = typeof obj.stderr === "string" ? obj.stderr : "";
+    if (stdout || stderr) {
+      return [
+        stdout ? "[stdout]\n" + stdout : "",
+        stderr ? "[stderr]\n" + stderr : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    if (typeof obj.text === "string") return obj.text;
+    if (typeof obj.content === "string") return obj.content;
+    return JSON.stringify(obj, null, 2);
+  }
+  return String(raw);
+}
+
+function filterCommandOutput(value: string, limit = MAX_TOOL_TEXT_CHARS) {
+  const filtered = value
     .replace(/\x1b\[[0-9;]*m/g, "")
-    .replace(/-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi, "[redacted]")
+    .replace(PEM_BLOCK_RE, "[redacted]")
     .split(/\r?\n/)
-    .map(line => SECRET_RE.test(line) || /(?:^|\s)(?:-p\s+\S+|Basic\s+[\w+/=]+)|AKIA[A-Z0-9]{16}|xox[baprs]-|eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(line)
-      ? "[redacted]" : line)
+    .map((line) =>
+      SECRET_RE.test(line)
+        ? "[redacted]"
+        : line,
+    )
     .join("\n");
+  return filtered.length > limit
+    ? filtered.slice(0, limit) + "\n… [truncated]"
+    : filtered;
 }
 
 export function formatToolResult(
@@ -215,18 +435,26 @@ export function formatToolResult(
     typeof stdout === "string" && stdout ? "[stdout]\n" + stdout : "",
     typeof stderr === "string" && stderr ? "[stderr]\n" + stderr : "",
   ].filter(Boolean);
-  const rawOut = streams.join("\n") ||
-    (typeof event.output === "string" ? event.output : event.content ?? "");
+  const rawOut =
+    streams.join("\n") ||
+    unwrapToolOutput(event.output !== undefined ? event.output : event.content);
   const code = event.exit_code ?? data?.exit_code ?? data?.exitCode;
   const match = rawOut.match(/^Exit code[: ]+(-?\d+)/im);
-  const exitCode = typeof code === "number" && Number.isInteger(code)
-    ? code : match ? Number(match[1]) : undefined;
+  const exitCode =
+    typeof code === "number" && Number.isInteger(code)
+      ? code
+      : match
+        ? Number(match[1])
+        : undefined;
   const failed = exitCode !== undefined && exitCode !== 0;
   const summary = failed ? `Failed (exit code ${exitCode})` : "Completed";
-  const showOutput = mapToolKind(event.tool) === "execute" &&
+  const showOutput =
+    (mapToolKind(event.tool) === "execute" || isMcpTool(event.tool)) &&
     process.env.MULTICA_ACP_COMMAND_OUTPUT !== "0";
-  const text = (showOutput && rawOut ? filterCommandOutput(rawOut) : summary) +
-    (event.output_truncated ? "\n[Output truncated by Multica]" : "");
+  const body = showOutput && rawOut ? filterCommandOutput(rawOut) : summary;
+  const text =
+    body +
+    (showOutput && event.output_truncated ? "\n[Output truncated by Multica]" : "");
 
   return {
     toolCallId,
@@ -325,11 +553,17 @@ export function issueMode(
       api.get(base + "/task-runs", run.array(), undefined, signal);
     const comments = () =>
       api.get(base + "/comments", comment.array(), undefined, signal);
-    const status = metrics("Issue Mode", [
-      ["Issue", b.label], ["Agent", agent.name],
-      ["Run", b.task ?? "—"], ["Comment", b.comment ?? "—"],
-      ["Request", b.comment ? "Posted" : b.request ? "Unconfirmed" : "Idle"],
-    ]);
+    const versionStatus = inspectAdapterVersion();
+    const versionNotice = formatStaleVersionNotice(versionStatus);
+    const status =
+      metrics("Issue Mode", [
+        ["Adapter", versionStatus.label],
+        ["Issue", b.label],
+        ["Agent", agent.name],
+        ["Run", b.task ?? "—"],
+        ["Comment", b.comment ?? "—"],
+        ["Request", b.comment ? "Posted" : b.request ? "Unconfirmed" : "Idle"],
+      ]) + (versionNotice ? "\n\n" + versionNotice : "");
     if (cmd === "files" && !arg) {
       const allFiles = (await comments()).flatMap((c) => c.attachments ?? []);
       if (!allFiles.length) return "No issue attachments.";
