@@ -35,7 +35,7 @@ import { sessionMemory } from "./memory.js";
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
 import { issueMode } from "./issue-mode.js";
-const VERSION = "0.7.2";
+const VERSION = "0.7.3";
 const HELP_COMMANDS =
   "/mc issue KEY · /mc resume · /mc steer TEXT · /mc cancel · /mc chat · /mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
 

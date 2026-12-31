@@ -50,7 +50,7 @@ const terminal = new Set([
   "succeeded",
 ]);
 const SECRET_RE =
-  /(password|token|secret|admin[_-]?key|authorization|bearer\s+\S+|glpat-\S+|sk-[A-Za-z0-9_-]{12,}|database[_-]?url|private[_-]?key|:\/\/[^/\s]+@)/gi;
+  /(password|passwd|token|secret|(?:api|admin|access)[_-]?key|authorization|cookie|gh[pousr]_|github_pat_|npm_|mul_|bearer\s+\S+|glpat-\S+|sk-[A-Za-z0-9_-]{12,}|database[_-]?url|private[_-]?key|:\/\/[^/\s]+@)/i;
 const REMOTE_IMAGE_EXT_RE =
   /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i;
 const MAX_AUTO_IMAGES = 8;
@@ -80,9 +80,10 @@ type Turn = {
 };
 
 function sanitizeLine(value: string, maxLen = 100): string {
+  // Reject the entire field before truncation, including quoted or multiline values.
+  if (SECRET_RE.test(value)) return "[redacted]";
   return value
     .replace(/\s+/g, " ")
-    .replace(SECRET_RE, "[redacted]")
     .trim()
     .slice(0, maxLen);
 }
@@ -116,7 +117,7 @@ function formatToolCall(
   taskId: string,
   event: TaskChunk,
 ): acp.ToolCall {
-  const toolName = (event.tool || "Tool").slice(0, 64);
+  const toolName = sanitizeLine(event.tool || "Tool", 64);
   const toolCallId = event.call_id || `${taskId}:${event.seq}`;
   const kind = mapToolKind(toolName);
   const input = asRecord(event.input);
@@ -145,7 +146,7 @@ function formatToolCall(
         ...(desc ? { description: desc } : {}),
         ...(cmd ? { command: cmd } : {}),
       };
-    } else if (filePath) {
+    } else if (filePath && !SECRET_RE.test(filePath)) {
       const shortPath = filePath.split("/").slice(-3).join("/");
       const isRemoteImage =
         REMOTE_IMAGE_EXT_RE.test(filePath) && !existsSync(filePath);
@@ -494,7 +495,7 @@ export function issueMode(
         if (update) await toolUpdate(update);
       } else if (e.type === "text" && e.content) {
         emittedTexts.push(e.content);
-        await say(e.content + "\n\n");
+        await say(e.content);
       }
       b.seq = e.seq;
       db.prepare(
@@ -584,29 +585,31 @@ export function issueMode(
               }
               return rendered.join("\n\n");
             };
-            const renderedBlocks: string[] = [];
-            for (const c of replies) {
-              const text = c.content.trim();
-              const filesOut = await renderFiles(c.attachments ?? []);
-              const alreadyStreamed =
-                Boolean(text) &&
-                emittedTexts.some((t) => t.trim() === text);
-              const part = [alreadyStreamed ? "" : c.content, filesOut]
-                .filter(Boolean)
-                .join("\n\n");
-              if (part) renderedBlocks.push(part);
+            const streamed = emittedTexts.join("");
+            const texts = replies.map(c => c.content).filter(t => t.trim());
+            if (!replies.length && typeof r.result === "string") texts.push(r.result);
+            const finalText = texts.join("\n\n");
+            // Preserve exact deltas, including whitespace and code indentation.
+            // The final comment may repeat the whole stream or follow a progress message.
+            const visible = streamed.trim();
+            let tail = finalText;
+            if (visible && (visible === finalText.trim() || visible.endsWith("\n" + finalText.trim()) ||
+                visible === texts.join("").trim())) {
+              tail = "";
+            } else if (streamed && finalText.startsWith(streamed)) {
+              tail = finalText.slice(streamed.length);
+            } else if (visible && finalText) {
+              const missing = texts.filter(t => !visible.split(/\n{2,}/).some(block => block.trim() === t.trim()));
+              tail = missing.length ? "\n\n---\n\n" + missing.join("\n\n") : "";
             }
-            const fallbackResult =
-              !replies.length && typeof r.result === "string" ? r.result : "";
-            const answer = renderedBlocks.join("\n\n") || fallbackResult;
-            const hasVisibleReply = Boolean(emittedTexts.length || answer);
-            if (
-              answer &&
-              !emittedTexts.some((t) => t.trim() === answer.trim())
-            ) {
-              await say(
-                (emittedTexts.length ? "---\n\n" : "") + answer + "\n\n",
-              );
+            if (tail) await say(tail);
+            let hasVisibleReply = Boolean(visible || tail);
+            for (const c of replies) {
+              const files = await renderFiles(c.attachments ?? []);
+              if (files) {
+                await say((hasVisibleReply ? "\n\n" : "") + files);
+                hasVisibleReply = true;
+              }
             }
             db.prepare(
               "UPDATE issue_mode SET request=NULL,digest=NULL,comment=NULL,task=NULL,seq=-1 WHERE session=? AND request=?",

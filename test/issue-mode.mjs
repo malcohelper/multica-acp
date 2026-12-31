@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { issueMode } from "../dist/issue-mode.js";
+
+async function replay(events, replies, result) {
+  const db = new DatabaseSync(":memory:");
+  const api = {
+    async get(path, schema) {
+      if (path.endsWith("task-runs"))
+        return schema.parse([
+          {
+            id: "r",
+            agent_id: "a",
+            trigger_comment_id: "c",
+            status: "completed",
+            result,
+          },
+        ]);
+      if (path.endsWith("messages"))
+        return schema.parse(
+          events.map((e, i) => ({ task_id: "r", seq: i + 1, ...e })),
+        );
+      assert.equal(path, "issues/iss/comments");
+      return schema.parse(
+        replies.map((content, i) => ({
+          id: "reply" + i,
+          content,
+          source_task_id: "r",
+          author_id: "a",
+        })),
+      );
+    },
+  };
+  const mode = issueMode(db, api, { id: "a", name: "Agent" });
+  db.exec(
+    "INSERT INTO issue_mode(session,issue,label,request,comment) VALUES('s','iss','DEV-1','q','c')",
+  );
+  let text = "";
+  const calls = [];
+  try {
+    await mode.handle({
+      session: "s",
+      content: "/mc resume",
+      plain: true,
+      signal: new AbortController().signal,
+      say: (chunk) => {
+        text += chunk;
+      },
+      think: () => {},
+      toolCall: (call) => calls.push(call),
+      toolUpdate: () => {},
+    });
+    return { text, calls };
+  } finally {
+    db.close();
+  }
+}
+
+test("Issue Mode hides sensitive tool fields in title, rawInput and locations", async () => {
+  const { calls } = await replay(
+    [
+      {
+        tool: "Bash",
+        input: {
+          command: 'cmd --password "FAKE_VALUE more"',
+          description: "API_KEY=FAKE_VALUE",
+        },
+      },
+      { tool: "Read", input: { path: "/private/token/FAKE_VALUE.txt" } },
+      { tool: "Grep", input: { pattern: "Authorization: Bearer FAKE_VALUE" } },
+      { tool: "Bash", input: { command: "echo ok" } },
+    ].map((e) => ({ ...e, type: "tool_use" })),
+    [],
+  );
+  assert.equal(calls.length, 4);
+  assert.doesNotMatch(JSON.stringify(calls), /FAKE_VALUE/);
+  assert.equal(calls[3].rawInput.command, "echo ok");
+});
+
+test("Issue Mode preserves stream boundaries and reconciles comments and fallback only once", async () => {
+  for (const [parts, comments, result, expected] of [
+    [["O", "K"], ["OK"], undefined, "OK"],
+    [["O", "K"], [], "OK", "OK"],
+    [["line", "\n  ", "next"], ["line\n  next"], undefined, "line\n  next"],
+    [["hel"], ["hello"], undefined, "hello"],
+    [["O", "K"], ["OK", "more"], undefined, "OK\n\nmore"],
+    [["not OK"], ["OK"], undefined, "not OK\n\n---\n\nOK"],
+    [[], ["OK"], undefined, "OK"],
+  ]) {
+    const { text } = await replay(
+      parts.map((content) => ({ type: "text", content })),
+      comments,
+      result,
+    );
+    assert.equal(text, expected);
+  }
+});
