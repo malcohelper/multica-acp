@@ -22,6 +22,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 
 | Tool | Arguments and behavior |
 | --- | --- |
+| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `revoke` to `execute`, `share` or `all` to clear them. |
 | `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
 | `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. |
 | `multica_local_checks` | List allowed local check names, working directory and host approval support. |
@@ -65,9 +66,15 @@ MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}
 
 For host-mediated calls, set `MULTICA_APPROVAL=chat` or create an empty file named `chat-approval` under `MULTICA_ACP_HOME` (normally `~/.multica-acp`). Restart the agent session and check that `multica_local_checks` returns `t3_approval_mode: "chat"`. Remove the file and unset the variable to restore the default MCP form mode. The separate ACP permission flow and standalone local checks keep their existing approval mechanisms.
 
-In chat mode, both `multica_t3_request` and `multica_t3_report` first return `awaiting_chat_approval`. The T3 agent must show the full preview, ask the user in chat and wait for an explicit answer. It then repeats the identical call with the returned `approval_id` and `decision` set to `approve` or `deny`. Each step has a separate single-use ID valid for five minutes on the current MCP connection. A changed preview requires a new decision. Only invoke the host tool after `awaiting_host_execution`. Only an accepted report creates a cloud follow-up.
+In chat mode, unless a matching grant exists, both `multica_t3_request` and `multica_t3_report` first return `awaiting_chat_approval`. The T3 agent must show the full preview, ask the user in chat and wait for an explicit answer. It then repeats the identical call with the returned `approval_id` and `decision` set to `approve`, `allow_thread` (when offered) or `deny`. Each step has a separate single-use ID valid for five minutes on the current MCP connection. A changed preview requires a new decision. Only invoke the host tool after `awaiting_host_execution`. Only an accepted report creates a cloud follow-up.
 
-Chat mode trusts the host agent to relay the human decision accurately. The server cannot independently authenticate the person who responded. Use it only with a trusted agent. The host may retain previews in chat history. Default form mode requires MCP form elicitation and a positive approval response. Check `approval_supported` for form support.
+**Always allow in this thread.** Pass the current T3 thread UUID as `thread_id` on every request and report. Obtain it from trusted host context only. Omit it when unavailable to require a one-time decision. The agent should offer three choices when a thread ID is present. Allow once approves just the preview. Always allow remembers the selected step. Deny stops it.
+
+- Execution grants apply to the same T3 thread, cloud agent, MCP server and tool, including calls with different arguments. Avoid remembering tools with broad file, shell or database access.
+- Sharing is a separate choice, restricted to the same destination chat as well. Remembering it sends future filtered results without another preview. These results may contain private data.
+- Ask the T3 agent to list or revoke thread permissions via `multica_t3_permissions`. Grants live only in the running MCP server and disappear on restart.
+
+Chat mode trusts the host agent to supply the correct thread ID and relay the human decision accurately. The server cannot independently authenticate the person who responded. Use it only with a trusted agent. The host may retain previews in chat history. Default form mode requires MCP form elicitation and a positive approval response. Check `approval_supported` for form support.
 
 #### Verify both approvals from a terminal
 

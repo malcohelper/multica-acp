@@ -16,7 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers sixteen tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers seventeen tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -87,6 +87,15 @@ test(
             content:
               'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"hello"}}',
           },
+          ...["t6", "t7", "t8"].map((task_id) => ({
+            id: "reply-" + task_id,
+            task_id,
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"' +
+              task_id +
+              '"}}',
+          })),
           {
             id: "native",
             task_id: "t4",
@@ -243,10 +252,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 16);
+    assert.equal(tools.length, 17);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      5,
+      6,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -599,6 +608,70 @@ test(
     assert.equal((await call("t3_report", approved)).task_id, "t6");
     await call("t3_report", approved, true);
     assert.equal(sends, 6);
+    assert.deepEqual(firstPrompt.choices, ["approve", "deny"]);
+    const thread_id = "4820b062-91da-4bf8-9562-abdf15b2add4";
+    const other = "b083e014-ab38-4f7e-b13e-e1f169ffe3c7";
+    const run = { ...host, task_id: "t6", thread_id };
+    const remember = async (name, args) => {
+      const question = await call(name, args);
+      assert.ok(question.choices.includes("allow_thread"));
+      return call(name, {
+        ...args,
+        approval_id: question.approval_id,
+        decision: "allow_thread",
+      });
+    };
+    assert.equal(
+      (await remember("t3_request", run)).status,
+      "awaiting_host_execution",
+    );
+    const send = { ...report, task_id: "t6", thread_id };
+    await call("t3_report", { ...send, thread_id: other }, true);
+    assert.equal((await remember("t3_report", send)).task_id, "t7");
+    assert.equal(
+      (await call("t3_permissions", { thread_id })).permissions.length,
+      2,
+    );
+    assert.equal(
+      (await call("t3_permissions", { thread_id: other })).permissions.length,
+      0,
+    );
+    assert.equal(
+      (await call("t3_request", { ...run, task_id: "t7", thread_id: other }))
+        .status,
+      "awaiting_chat_approval",
+    );
+    assert.equal(
+      (
+        await call("t3_request", {
+          ...run,
+          task_id: "t7",
+          thread_id: undefined,
+        })
+      ).status,
+      "awaiting_chat_approval",
+    );
+    assert.equal(
+      (await call("t3_request", { ...run, task_id: "t7" })).status,
+      "awaiting_host_execution",
+    );
+    assert.equal(
+      (await call("t3_report", { ...send, task_id: "t7" })).task_id,
+      "t8",
+    );
+    assert.equal(
+      (await call("t3_permissions", { thread_id, revoke: "share" })).permissions
+        .length,
+      1,
+    );
+    assert.deepEqual(
+      (await call("t3_permissions", { thread_id, revoke: "all" })).permissions,
+      [],
+    );
+    assert.equal(
+      (await call("t3_request", { ...run, task_id: "t8" })).status,
+      "awaiting_chat_approval",
+    );
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
