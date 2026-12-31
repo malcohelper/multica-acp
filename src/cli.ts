@@ -38,6 +38,12 @@ import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
 import { issueMode } from "./issue-mode.js";
 import { commandsForMode, normalizeCommand } from "./commands.js";
 import {
+  extractAcpBlocks,
+  extractT3TextAttachments,
+  formatUploadSummary,
+  validateUploadBatch,
+} from "./attachments.js";
+import {
   MODEL_CONFIG_ID,
   buildModelConfigOptions,
   parseCliArgs,
@@ -46,7 +52,7 @@ import {
   resolveWorkspaceId,
   sortAgents,
 } from "./models.js";
-const VERSION = "0.8.0";
+const VERSION = "0.8.1";
 const HELP_COMMANDS =
   "Slash commands (/mc:<cmd>, /mc <cmd>, or mc: <cmd>):\n/mc:issue KEY · /mc:resume · /mc:steer TEXT · /mc:cancel · /mc:chat · /mc:status · /mc:sync [all] · /mc:files · /mc:download ID · /mc:handoff [status|preview|compact|on|off] · /mc:memory [on|off] · /mc:forget · /mc:usage · /mc:context [add|rm|clear PATH...] · /mc:file [PATH...] (instruction on next line) · /mc:review · /mc:apply · /mc:link KEY · /mc:runs · /mc:post TASK · /mc:unlink";
 
@@ -386,7 +392,7 @@ async function main() {
         protocolVersion: acp.PROTOCOL_VERSION,
         agentCapabilities: {
           loadSession: true,
-          promptCapabilities: { embeddedContext: true },
+          promptCapabilities: { image: true, embeddedContext: true },
           sessionCapabilities: { resume: {}, options: {} },
         },
         authMethods: [],
@@ -503,20 +509,18 @@ async function main() {
         throw new acp.RequestError(-32000, "Session missing or busy");
       const agent = sessionAgent(sessionId);
       const remote = loaded.get(sessionId)!;
-      const raw = prompt
-        .map((p) => {
-          if (p.type === "text") return p.text;
-          if (p.type === "resource" && "text" in p.resource)
-            return p.resource.text;
-          throw new acp.RequestError(
-            -32000,
-            "Only text and embedded text resources are supported",
-          );
-        })
-        .join("\n");
+      const cwd = String(
+        db.prepare("SELECT cwd FROM sessions WHERE id=?").get(sessionId)!.cwd,
+      );
+      const {
+        rawText: raw,
+        uploads: blockUploads,
+        hasEmbeddedTextResource,
+      } = extractAcpBlocks(prompt, cwd);
       let content = unwrapClientPrompt(raw);
       const standalone =
-        prompt.every((p) => p.type === "text") &&
+        !hasEmbeddedTextResource &&
+        !blockUploads.length &&
         (prompt.length === 1 ||
           content !== raw ||
           unwrapDelegateCommand(content) !== content);
@@ -534,7 +538,14 @@ async function main() {
         )
           transfer.stage(sessionId, incoming);
       }
-      if (!content.trim()) throw new acp.RequestError(-32000, "Empty prompt");
+      const extracted = extractT3TextAttachments(content, cwd, blockUploads);
+      content = extracted.text;
+      const uploads = extracted.uploads;
+      validateUploadBatch(uploads);
+      if (!content.trim() && !uploads.length)
+        throw new acp.RequestError(-32000, "Empty prompt");
+      if (!content.trim() && uploads.length)
+        content = "Attached: " + uploads.map((u) => u.filename).join(", ");
       const ctl = new AbortController();
       active.set(sessionId, ctl);
       const signal = AbortSignal.any([
@@ -635,9 +646,24 @@ async function main() {
         const state = db
           .prepare("SELECT * FROM tracking WHERE session=?")
           .get(sessionId)!;
-        const cwd = String(
-          db.prepare("SELECT cwd FROM sessions WHERE id=?").get(sessionId)!.cwd,
-        );
+        const uploadAttachments = async (label: string): Promise<string[]> => {
+          if (!uploads.length) return [];
+          await allow(
+            `Upload ${uploads.length} attachment(s) to ${label}`,
+            formatUploadSummary(uploads),
+          );
+          const ids: string[] = [];
+          for (const u of uploads) {
+            const uploaded = await api.upload(
+              u.bytes,
+              u.filename,
+              u.mimeType,
+              signal,
+            );
+            ids.push(uploaded.id);
+          }
+          return ids;
+        };
         let sharedFiles: Snapshot[] = [];
         content = normalizeCommand(unwrapDelegateCommand(content));
         const wasIssueMode = Boolean(issues.read(sessionId));
@@ -646,11 +672,12 @@ async function main() {
             viewer.view(sessionId, file, signal, allow, false),
           previewImage: (file) => viewer.viewImage(sessionId, file, signal),
           cachedFile: (file) => viewer.cached(sessionId, file),
+          uploadDigest: uploads.length ? JSON.stringify(uploads.map(u => [u.filename, u.mimeType, u.sha256])) : undefined,
+          uploadAttachments: () => uploadAttachments(agent.name),
           session: sessionId,
           content,
           plain:
-            standalone &&
-            prompt.every((p) => p.type === "text") &&
+            !hasEmbeddedTextResource &&
             (!incoming || /^\/mc issue /.test(content)),
           signal,
           say,
@@ -714,7 +741,8 @@ async function main() {
           }
         }
         if (/^\/mc(?:\s|$)/.test(content)) {
-          if (!standalone) fail("Use a standalone text command");
+          if (!standalone || uploads.length)
+            fail("Use a standalone text command");
           const [rawLine, ...lines] = content.trim().split("\n");
           const line = rawLine.trim();
           const [, cmd, arg = ""] =
@@ -977,6 +1005,7 @@ async function main() {
               " bytes)",
             historyPrefix,
           );
+        const attachmentIds = await uploadAttachments(agent.name);
         patches.delete(sessionId);
         // Connect WS before sending so fast runs do not miss early events.
         // Failures fall back silently to polling.
@@ -988,6 +1017,7 @@ async function main() {
             activeRemote,
             prefix + historyPrefix + content,
             signal,
+            attachmentIds,
           );
           if (historyPrefix) transfer.delivered(sessionId, historyPrefix);
           if (prefix) {
@@ -1152,7 +1182,7 @@ async function main() {
                 );
             }
             const answer = replies.map((m) => m.content).join("\n\n");
-            if (!sharedFiles.length && standalone)
+            if (!sharedFiles.length && !uploads.length && standalone)
               memory.remember(sessionId, content, answer);
             if (!live && streamOK) {
               const events = await chunks(api, sent.task_id, seq, signal).catch(

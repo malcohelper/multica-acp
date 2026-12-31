@@ -54,6 +54,15 @@ const agent = z.object({
   runtime_availability: z.string().nullish(),
 });
 export type Agent = z.infer<typeof agent>;
+const uploadedAttachment = z.object({
+  id,
+  filename: z.string(),
+  content_type: z.string().nullish(),
+  size_bytes: z.coerce.number().int().nonnegative().nullish(),
+  download_url: z.string().nullish(),
+  markdown_url: z.string().nullish(),
+});
+export type UploadedAttachment = z.infer<typeof uploadedAttachment>;
 const message = z.object({
   id,
   attachments: z
@@ -152,11 +161,50 @@ export class API {
       signal,
     );
   }
-  send(session: string, content: string, signal: AbortSignal) {
+  async upload(
+    bytes: Uint8Array,
+    filename: string,
+    mimeType: string,
+    signal?: AbortSignal,
+  ): Promise<UploadedAttachment> {
+    const timeout = AbortSignal.timeout(60000);
+    const form = new FormData();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    form.append(
+      "file",
+      new Blob([copy], { type: mimeType || "application/octet-stream" }),
+      filename,
+    );
+    const res = await fetch(this.c.server + "/api/upload-file", {
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + this.c.token,
+        ...(this.c.workspace ? { "X-Workspace-ID": this.c.workspace } : {}),
+      },
+      body: form,
+    });
+    if (!res.ok) throw new MulticaError(res.status, "upload-file");
+    const data = uploadedAttachment.safeParse(await res.json());
+    if (!data.success)
+      throw new RequestError(-32000, "Unexpected Multica upload response");
+    return data.data;
+  }
+  send(
+    session: string,
+    content: string,
+    signal: AbortSignal,
+    attachmentIds?: readonly string[],
+  ) {
     return this.get(
       "chat/sessions/" + id.parse(session) + "/messages",
       z.object({ task_id: id, message_id: id }),
-      { content },
+      {
+        content,
+        ...(attachmentIds?.length ? { attachment_ids: [...attachmentIds] } : {}),
+      },
       signal,
     );
   }

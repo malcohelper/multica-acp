@@ -68,6 +68,8 @@ type Turn = {
   session: string;
   content: string;
   plain: boolean;
+  uploadDigest?: string;
+  uploadAttachments?: () => Promise<string[]>;
   download: (file: Attachment) => Promise<string>;
   previewImage?: (file: Attachment) => Promise<string>;
   cachedFile?: (file: Attachment) => string | undefined;
@@ -255,6 +257,8 @@ export function issueMode(
     session,
     content,
     plain,
+    uploadDigest,
+    uploadAttachments,
     signal,
     say,
     think,
@@ -277,6 +281,7 @@ export function issueMode(
       fail(
         "Issue Mode only accepts standalone text. No handoff or embedded resources.",
       );
+    if (command && uploadDigest) fail("Use a standalone text command");
     if (cmd === "issue" && arg) {
       if (b)
         fail("Already bound. Use /mc status or /mc chat before switching.");
@@ -402,7 +407,7 @@ export function issueMode(
       )
         fail("Send plain text without agent mentions or client context.");
       const body = "[@Agent](mention://agent/" + agent.id + ") " + content;
-      const digest = createHash("sha256").update(body).digest("hex");
+      const digest = createHash("sha256").update(body).update(uploadDigest ?? "").digest("hex");
       if (b.request && (b.comment || b.digest !== digest))
         fail("Pending turn. Use /mc resume before posting again.");
       const item = await issue(api, b.issue, signal);
@@ -415,6 +420,10 @@ export function issueMode(
           )
         )
           fail("Agent already active on this issue. Check /mc runs.");
+      }
+      const attachmentIds =
+        uploadDigest && uploadAttachments ? await uploadAttachments() : [];
+      if (!b.request) {
         b.request = randomUUID();
         if (
           !db
@@ -429,7 +438,10 @@ export function issueMode(
         const posted = await api.get(
           base + "/comments",
           z.object({ id }),
-          { content: body },
+          {
+            content: body,
+            ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
+          },
           signal,
           b.request,
         );
