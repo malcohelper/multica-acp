@@ -945,6 +945,18 @@ test(
     assert.doesNotMatch(synced, /local request|delayed answer/);
     assert.equal(posts, 1);
     assert.equal(created, 1);
+    queued = true;
+    checks = 1;
+    finished = false;
+    const interrupted = ask(b, "new request");
+    while (posts < 2) await new Promise(resolve => setTimeout(resolve, 10));
+    b.p.stdin.write(JSON.stringify({jsonrpc:"2.0",method:"session/cancel",params:{sessionId}}) + "\n");
+    assert.equal((await interrupted).result.stopReason, "cancelled");
+    const resumed = await ask(b, "continue");
+    assert.match(resumed.updates.join(""), /delayed answer/);
+    assert.equal(posts, 2);
+    assert.match((await ask(b, "/mc:resume")).updates.join(""), /No active run/);
+    assert.equal(posts, 2);
   },
 );
 

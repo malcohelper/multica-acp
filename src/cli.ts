@@ -155,6 +155,7 @@ async function main() {
   db.exec(
     "CREATE TABLE IF NOT EXISTS tracking(session TEXT PRIMARY KEY, issue TEXT, task TEXT)",
   );
+  db.exec("CREATE TABLE IF NOT EXISTS chat_pending(session TEXT, remote TEXT, task TEXT, cursor INTEGER DEFAULT -1, PRIMARY KEY(session, remote, task))");
   db.exec(
     "CREATE TABLE IF NOT EXISTS context_files(session TEXT, path TEXT, PRIMARY KEY(session, path))",
   );
@@ -762,6 +763,25 @@ async function main() {
           }
           return rendered.join("\n\n");
         };
+        const pendingIds = () => db.prepare(
+          "SELECT task FROM chat_pending WHERE session=? AND remote=?",
+        ).all(sessionId, remote).map(row => String(row.task));
+        const clearPending = (chat: string, task: string) => {
+          db.prepare("DELETE FROM chat_pending WHERE session=? AND remote=? AND task=?")
+            .run(sessionId, chat, task);
+        };
+        const resumeCommand = content.trim() === "/mc resume";
+        const continuation = /^(?:continue|tiếp tục)[.!]?$/iu.test(content.trim());
+        const autoResume = continuation && standalone && !uploads.length && !incoming && !transfer.preview(sessionId);
+        let resumeTask = "";
+        if (resumeCommand && (!standalone || uploads.length)) fail("Use a standalone text command");
+        if (resumeCommand || autoResume) {
+          if (!remote && resumeCommand) return await done("No remote chat yet.");
+          if (remote) {
+            const pending = await api.pending(remote, signal);
+            resumeTask = pending.task_id || pending.queued_tasks?.[0]?.task_id || "";
+          }
+        }
         const pull = async (all = false) => {
           if (!remote) return false;
           const history = await api.history(remote, signal);
@@ -774,10 +794,16 @@ async function main() {
             say,
             show,
           );
+          for (const m of history)
+            if (m.role === "assistant" && m.task_id) clearPending(remote, m.task_id);
           return true;
         };
+        if (!resumeTask && (resumeCommand || (autoResume && pendingIds().length))) {
+          await pull();
+          return await done("No active run. Synced available replies.");
+        }
         if (
-          remote &&
+          remote && !resumeTask &&
           (!/^\/mc(?:\s|$)/.test(content) || content.trim() === "/mc status")
         ) {
           try {
@@ -790,7 +816,7 @@ async function main() {
               );
           }
         }
-        if (/^\/mc(?:\s|$)/.test(content)) {
+        if (!resumeTask && /^\/mc(?:\s|$)/.test(content)) {
           if (!standalone || uploads.length)
             fail("Use a standalone text command");
           const [rawLine, ...lines] = content.trim().split("\n");
@@ -1051,7 +1077,7 @@ async function main() {
             detail,
           ].join("\n\n");
         }
-        const historyPrefix = transfer.preview(sessionId);
+        const historyPrefix = resumeTask ? "" : transfer.preview(sessionId);
         if (historyPrefix)
           await allow(
             "Share filtered T3 history with " +
@@ -1062,7 +1088,7 @@ async function main() {
             historyPrefix,
           );
         const attachmentIds = await uploadAttachments(agent.name);
-        patches.delete(sessionId);
+        if (!resumeTask) patches.delete(sessionId);
         // Connect WS before sending so fast runs do not miss early events.
         // Failures fall back silently to polling.
         await realtime.ensureConnected(1500);
@@ -1087,7 +1113,10 @@ async function main() {
           return result;
         };
         let sent: { task_id: string; message_id: string };
-        try {
+        if (resumeTask) {
+          sent = { task_id: resumeTask, message_id: "" };
+          await think("[Multica] Reconnected to the existing run.\n");
+        } else try {
           sent = await send();
         } catch (e) {
           if (!(e instanceof MulticaError) || e.status !== 404) throw e;
@@ -1095,11 +1124,16 @@ async function main() {
           await say(deletionNotice(sessionId));
           sent = await send();
         }
+        db.prepare("INSERT OR IGNORE INTO chat_pending(session,remote,task) VALUES(?,?,?)").run(sessionId, activeRemote, sent.task_id);
+        const earlier = new Set(pendingIds().filter(id => id !== sent.task_id));
         db.prepare("UPDATE tracking SET task=? WHERE session=?").run(
           sent.task_id,
           sessionId,
         );
-        let seq = -1,
+        const previousSeq = Number(db.prepare(
+          "SELECT cursor FROM chat_pending WHERE session=? AND remote=? AND task=?",
+        ).get(sessionId, activeRemote, sent.task_id)?.cursor ?? -1);
+        let seq = previousSeq,
           live = "",
           pendingWake = false,
           emitChain = Promise.resolve(),
@@ -1116,7 +1150,7 @@ async function main() {
         const seenTools = new Set<number>();
         const openTools = new Map<string, string>();
         const processTool = (ev: import("./api.js").TaskChunk) => {
-          if (ev.task_id !== sent.task_id || seenTools.has(ev.seq)) return;
+          if (ev.task_id !== sent.task_id || ev.seq <= previousSeq || seenTools.has(ev.seq)) return;
           if (ev.type === "tool_use") {
             const call = formatToolCall(sent.task_id, ev);
             seenTools.add(ev.seq);
@@ -1141,12 +1175,18 @@ async function main() {
           emitChain = emitChain.then(() => say(text)).catch(() => {});
         };
         let httpSeq = -1;
+        let restoredPrefix = "";
         const readEvents = async () => {
           const events = await chunks(api, sent.task_id, httpSeq, signal).catch(() => {
             signal.throwIfAborted();
             return [];
           });
-          if (events.length) httpSeq = events[events.length - 1].seq;
+          if (events.length) {
+            httpSeq = events[events.length - 1].seq;
+            for (const event of events)
+              if (event.seq <= previousSeq && event.type === "text" && event.content)
+                restoredPrefix += event.content;
+          }
           return events;
         };
         const unwatch = realtime.watch(sent.task_id, {
@@ -1200,6 +1240,20 @@ async function main() {
               await waitOrWake(150);
             }
             const pending = await api.pending(activeRemote, signal);
+            if (earlier.size && activeRemote === remote) {
+              const ready = [...earlier].filter(id => id !== pending.task_id &&
+                !pending.queued_tasks?.some(q => q.task_id === id));
+              if (ready.length) {
+                const history = (await api.history(activeRemote, signal)).filter(
+                  m => m.role === "assistant" && m.task_id && ready.includes(m.task_id),
+                );
+                await sync.pull(sessionId, activeRemote, history, "", false, say, show);
+                for (const m of history) {
+                  earlier.delete(m.task_id!);
+                  clearPending(activeRemote, m.task_id!);
+                }
+              }
+            }
             if (
               pending.task_id === sent.task_id ||
               pending.queued_tasks?.some((t) => t.task_id === sent.task_id)
@@ -1247,8 +1301,9 @@ async function main() {
                 );
             }
             const answer = replies.map((m) => m.content).join("\n\n");
-            if (!sharedFiles.length && !uploads.length && standalone)
+            if (!resumeTask && !sharedFiles.length && !uploads.length && standalone)
               memory.remember(sessionId, content, answer);
+            live = restoredPrefix + live;
             if (!live) {
               const texts = finalEvents
                 .filter((e) => e.type === "text" && e.content)
@@ -1268,6 +1323,7 @@ async function main() {
             for (const m of history)
               if (m.id === sent.message_id || m.task_id === sent.task_id)
                 sync.mark(sessionId, activeRemote, m);
+            clearPending(activeRemote, sent.task_id);
             if (sharedFiles.length && answer.match(/^```(?:diff|patch)/m)) {
               try {
                 const patchSet = previewMany(sharedFiles, answer);
@@ -1289,6 +1345,8 @@ async function main() {
         } finally {
           unwatch();
           await emitChain;
+          db.prepare("UPDATE chat_pending SET cursor=max(cursor,?) WHERE session=? AND remote=? AND task=?")
+            .run(Math.max(seq, httpSeq), sessionId, activeRemote, sent.task_id);
           for (const toolCallId of openTools.keys()) {
             await toolUpdate({
               toolCallId, status: "failed",

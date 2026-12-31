@@ -40,6 +40,7 @@ Start a thread with your Multica workspace provider, pick any agent from T3's mo
 - If the desktop app cannot find the command, use the absolute path from `command -v multica-acp` on macOS/Linux or `where.exe multica-acp` on Windows.
 - Run `multica-acp workspaces` to list accessible workspaces, `multica-acp agents [--workspace ...]` for visible agents, and `multica-acp doctor [--workspace ...]` to test access without sending a message. Visibility alone does not guarantee invocation rights.
 - Chat Mode displays remote tool activity as ACP tool calls during the active turn. Command previews are shortened and filtered. Results show a summary and any reported exit code. Raw tool output is omitted. Commands run on Multica only.
+- After Stop, send `/mc:resume` to follow the active chat task without posting another message. Plain `continue` or `tiếp tục` also reconnects while a run is pending. If idle, `/mc:resume` only syncs replies. A new instruction still posts normally.
 - Chat Mode keeps the ACP turn open while queued and delivers the matching reply automatically via WebSocket events and polling. T3 can queue a follow-up for the next turn. Stopping locally, disconnecting or reaching the 30-minute timeout may leave remote work running. Use `/mc:sync` before resending.
 
 </details>

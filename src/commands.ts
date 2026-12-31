@@ -19,6 +19,10 @@ export const CHAT_COMMANDS: readonly acp.AvailableCommand[] = [
     input: { hint: "ISSUE-KEY" },
   },
   {
+    name: "mc:resume",
+    description: "Reconnect to the active Multica chat task without sending another message",
+  },
+  {
     name: "mc:sync",
     description:
       "Fetch unseen messages and attachments from the current Multica chat",
