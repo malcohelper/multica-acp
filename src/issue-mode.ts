@@ -399,7 +399,7 @@ export function unwrapToolOutput(raw: unknown): string {
   return String(raw);
 }
 
-function filterCommandOutput(value: string, limit = MAX_TOOL_TEXT_CHARS, command = false) {
+export function filterCommandOutput(value: string, limit = MAX_TOOL_TEXT_CHARS, command = false) {
   const filtered = value
     .replace(/\x1b\[[0-9;]*m/g, "")
     .replace(PEM_BLOCK_RE, "[redacted]")

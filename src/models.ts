@@ -8,7 +8,7 @@ export type ParsedCliArgs = {
   workspace?: string;
 };
 
-const COMMANDS_WITH_WORKSPACE = new Set(["agents", "doctor", "serve"]);
+const COMMANDS_WITH_WORKSPACE = new Set(["agents", "doctor", "serve", "mcp"]);
 
 export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   const [command = "serve", ...rest] = argv;
@@ -18,7 +18,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   ) {
     return { command };
   }
-  if (!["workspaces", "agents", "doctor", "serve"].includes(command)) {
+  if (!["workspaces", "agents", "doctor", "serve", "mcp"].includes(command)) {
     throw new acp.RequestError(-32000, "Invalid command. See --help");
   }
   let workspace: string | undefined;

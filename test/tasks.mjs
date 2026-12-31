@@ -1,0 +1,154 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const home = mkdtempSync(join(tmpdir(), "mc-registry-"));
+process.env.MULTICA_ACP_HOME = home;
+const { TaskRegistry } = await import("../dist/tasks.js");
+after(() => rmSync(home, { recursive: true, force: true }));
+const signal = new AbortController().signal;
+const config = (workspace) => ({
+  server: "https://example.invalid",
+  workspace,
+  token: "test-only",
+});
+const list = { limit: 20, offset: 0 };
+
+test("preserves mappings created by the first 0.10.0 build and keeps credentials isolated", (t) => {
+  const c = config("migration");
+  const scope = createHash("sha256")
+    .update(JSON.stringify([c.server, c.workspace, c.token]))
+    .digest("hex");
+  const db = new DatabaseSync(join(home, "mcp.sqlite"));
+  db.exec(
+    "CREATE TABLE tasks(scope TEXT,task TEXT,agent TEXT,chat TEXT,PRIMARY KEY(scope,task))",
+  );
+  db.prepare("INSERT INTO tasks VALUES(?,?,?,?)").run(
+    scope,
+    "old",
+    "a",
+    "chat",
+  );
+  db.close();
+  const registry = new TaskRegistry({ c });
+  t.after(() => registry.close());
+  const [row] = registry.list({ ...list, status: "active" }).tasks;
+  assert.equal(row.task_id, "old");
+  assert.equal(row.status, "unknown");
+  assert.equal(row.tracked_at, null);
+  assert.equal(registry.lookup("old").chat, "chat");
+  const isolated = new TaskRegistry({ c: { ...c, token: "other" } });
+  t.after(() => isolated.close());
+  assert.deepEqual(isolated.list(list).tasks, []);
+  assert.throws(() => isolated.lookup("old"), /Unknown/);
+});
+
+test("a second connection cannot race a reserved request, and a failed create releases it", async (t) => {
+  let creates = 0,
+    sends = 0;
+  const api = {
+    c: config("race"),
+    async create() {
+      creates++;
+      if (creates === 1) throw Error("before send");
+      return { id: "chat" };
+    },
+    async send() {
+      sends++;
+      return { task_id: "id", message_id: "m" };
+    },
+  };
+  const a = new TaskRegistry(api),
+    b = new TaskRegistry(api);
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+  const options = { request_id: "same" };
+  await assert.rejects(a.send("a", "body", signal, options), /before send/);
+  const one = a.send("a", "body", signal, options);
+  const two = b.send("a", "body", signal, options);
+  await assert.rejects(two, /in progress/);
+  assert.equal((await one).task_id, "id");
+  assert.equal((await b.send("a", "body", signal, options)).replayed, true);
+  assert.equal(creates, 2);
+  assert.equal(sends, 1);
+});
+
+test("batch bounds concurrency, isolates errors and preserves queue details if history fails", async (t) => {
+  let active = 0,
+    peak = 0,
+    histories = 0;
+  const api = {
+    c: config("batch"),
+    async pending(chat) {
+      peak = Math.max(peak, ++active);
+      await sleep(5);
+      active--;
+      if (chat === "offline") throw Error("offline");
+      if (chat === "shared")
+        return {
+          task_id: "running",
+          status: "running",
+          queued_tasks: [{ task_id: "queued" }],
+        };
+      return {};
+    },
+    async history(chat) {
+      histories++;
+      if (chat === "shared") throw Error("history unavailable");
+      return [{ task_id: chat, role: "assistant", content: "ok" }];
+    },
+  };
+  const registry = new TaskRegistry(api);
+  t.after(() => registry.close());
+  const ids = [
+    "one",
+    "two",
+    "three",
+    "four",
+    "offline",
+    "running",
+    "queued",
+    "earlier",
+    "another",
+  ];
+  ids.forEach((task, i) =>
+    registry.track({
+      task,
+      agent: "a",
+      chat: i >= 5 ? "shared" : task,
+      group_id: null,
+    }),
+  );
+  const result = await registry.batch(ids, signal);
+  assert.equal(peak, 3);
+  assert.equal(histories, 5);
+  assert.deepEqual(
+    result.map((t) => t.status),
+    [
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+      "unavailable",
+      "running",
+      "queued",
+      "unavailable",
+      "unavailable",
+    ],
+  );
+  assert.equal(result[6].position, 2);
+  assert.equal(
+    registry.list({ ...list, source: "acp", status: "active" }).tasks.length,
+    5,
+  );
+  await assert.rejects(registry.batch(ids, AbortSignal.abort()), {
+    name: "AbortError",
+  });
+});

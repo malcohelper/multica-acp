@@ -859,6 +859,7 @@ test(
       rmSync(home, { recursive: true, force: true });
     });
 
+    let approveTracking = false;
     const start = async () => {
       const p = spawn(
         process.execPath,
@@ -887,6 +888,13 @@ test(
         const updates = [];
         for (;;) {
           const msg = JSON.parse((await lines.next()).value);
+          if (msg.method === "session/request_permission") {
+            assert.match(msg.params.toolCall.title, /Share this task/);
+            p.stdin.write(JSON.stringify({jsonrpc:"2.0",id:msg.id,result:{
+              outcome:{outcome:"selected",optionId:approveTracking?"yes":"no"},
+            }}) + "\n");
+            continue;
+          }
           if (msg.id === id) return { ...msg, updates };
           if (msg.params?.update?.sessionUpdate === "available_commands_update")
             continue;
@@ -967,6 +975,36 @@ test(
     assert.equal(posts, 2);
     assert.match((await ask(b, "/mc:resume")).updates.join(""), /No active run/);
     assert.equal(posts, 2);
+    assert.match((await ask(b, "/mc:tasks")).updates.join(""), /No matching tasks/);
+    assert.ok((await ask(b, "/mc:track")).error);
+    assert.match((await ask(b, "/mc:tasks")).updates.join(""), /No matching tasks/);
+    approveTracking = true;
+    assert.match((await ask(b, "/mc:track")).updates.join(""), /Tracking .second/);
+    assert.match((await ask(b, "/mc:tasks refresh")).updates.join(""), /second .*Test .*acp .*completed/);
+    assert.match((await ask(b, "/mc:result second")).updates.join(""), /delayed answer/);
+    assert.match((await ask(b, "/mc:result unknown")).updates.join(""), /Unknown MCP task/);
+    // Keep the same MCP process open while ACP revokes a shared task.
+    const {Client} = await import("@modelcontextprotocol/sdk/client/index.js");
+    const {StdioClientTransport} = await import("@modelcontextprotocol/sdk/client/stdio.js");
+    const client = new Client({name:"acp-sharing",version:"1"});
+    try {
+      await client.connect(new StdioClientTransport({
+        command: process.execPath, args: ["dist/cli.js","mcp"],
+        env: {
+          MULTICA_ACP_CONFIG: join(home,"none"), MULTICA_ACP_HOME:home,
+          MULTICA_TOKEN:"test-only", MULTICA_WORKSPACE_ID:"workspace",
+          MULTICA_SERVER_URL:"http://127.0.0.1:"+server.address().port,
+        },
+      }));
+      const read = () => client.callTool({name:"multica_task_result",arguments:{task_id:"second"}});
+      assert.equal((await read()).structuredContent.text,"delayed answer");
+      assert.match((await ask(b, "/mc:untrack second")).updates.join(""), /Removed/);
+      assert.equal((await read()).isError,true);
+    } finally {
+      await client.close();
+    }
+    assert.equal(posts, 2);
+    assert.equal(created, 1);
   },
 );
 

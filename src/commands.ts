@@ -13,6 +13,25 @@ export const CHAT_COMMANDS: readonly acp.AvailableCommand[] = [
       "Show agent status, stream mode, memory, handoff, context, and linked issue",
   },
   {
+    name: "mc:tasks",
+    description: "List up to ten tracked tasks across agents or refresh their status",
+    input: { hint: "refresh | active | failed (optional)" },
+  },
+  {
+    name: "mc:track",
+    description: "Share the last chat task with MCP clients after approval",
+  },
+  {
+    name: "mc:untrack",
+    description: "Remove a shared ACP task from this chat’s local registry",
+    input: { hint: "TASK_ID" },
+  },
+  {
+    name: "mc:result",
+    description: "Read a tracked task reply without sending a message",
+    input: { hint: "TASK_ID" },
+  },
+  {
     name: "mc:issue",
     description:
       "Bind this thread to a Multica issue and enable Issue Mode",
