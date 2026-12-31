@@ -16,7 +16,7 @@ Chat with your existing Multica agent inside T3 Code or any ACP v1 editor. Strea
 npm install -g multica-acp
 ```
 
-**2. Check workspaces & agents (optional).** Every workspace becomes one ACP provider, and every visible agent in that workspace appears as a selectable model in T3 Code's model picker. You can still run `multica-acp setup` to pick a preferred default agent.
+**2. List your workspaces (optional).** Every workspace becomes one ACP provider, and every visible agent in that workspace appears automatically as a selectable model in T3 Code's model picker.
 
 ```sh
 multica-acp workspaces
@@ -34,10 +34,9 @@ multica-acp agents --workspace <slug-or-id>
 Start a thread with your Multica workspace provider, pick any agent from T3's model selector, and type `/mc` to browse native slash command suggestions (with descriptions and argument hints, such as `/mc:status`, `/mc:issue`, `/mc:handoff`, `/mc:sync`, `/mc:file`). The slash command list updates automatically when switching between Chat Mode and Issue Mode. Then type a regular message to chat.
 
 <details>
-<summary>Multiple workspaces, pinned single agent, desktop PATH and connection checks</summary>
+<summary>Multiple workspaces, desktop PATH and connection checks</summary>
 
-- **One provider per workspace (recommended):** Enter `serve`, `--workspace` and the workspace slug, ID or exact name as **three separate arguments**. All visible agents in that workspace appear automatically in the model picker, and switching agents mid-thread keeps separate remote chats per agent. Exit Issue Mode (`/mc:chat`) before switching agents.
-- **Pin a single agent (legacy):** Enter `serve`, `--agent` and the agent ID (or exact unique name) as **three separate arguments** (optionally combined with `--workspace`).
+- **One provider per workspace:** Enter `serve`, `--workspace` and the workspace slug, ID or exact name as **three separate arguments**. All visible agents in that workspace appear automatically in the model picker, and switching agents mid-thread keeps separate remote chats per agent. Exit Issue Mode (`/mc:chat`) before switching agents.
 - If the desktop app cannot find the command, use the absolute path from `command -v multica-acp` on macOS/Linux or `where.exe multica-acp` on Windows.
 - Run `multica-acp workspaces` to list accessible workspaces, `multica-acp agents [--workspace ...]` for visible agents, and `multica-acp doctor [--workspace ...]` to test access without sending a message. Visibility alone does not guarantee invocation rights.
 - If a run stays queued, check the runtime. Local cancellation, disconnects and the 30-minute timeout stop waiting only. Check the remote chat before retrying.

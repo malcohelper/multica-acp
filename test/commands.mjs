@@ -94,7 +94,7 @@ test(
     const start = async () => {
       const p = spawn(
         process.execPath,
-        ["dist/cli.js", "serve", "--agent", "Test"],
+        ["dist/cli.js", "serve"],
         {
           env: {
             ...process.env,

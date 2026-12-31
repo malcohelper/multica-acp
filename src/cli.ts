@@ -3,9 +3,8 @@ import * as acp from "@agentclientprotocol/sdk";
 import { Readable, Writable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createInterface } from "node:readline/promises";
 import {
   snapshot,
   snapshots,
@@ -60,7 +59,7 @@ async function main() {
   }
   if (["--help", "-h", "help"].includes(command)) {
     console.log(
-      "multica-acp workspaces | agents [--workspace ID_OR_SLUG] | setup [--workspace ID_OR_SLUG] [--agent ID_OR_NAME] | doctor [--workspace ID_OR_SLUG] | serve [--workspace ID_OR_SLUG] [--agent ID_OR_NAME]\nUses Multica CLI credentials. One workspace = one ACP provider; every visible agent appears as a selectable model (pass --agent to pin one agent). Chat is the default. Use /mc:issue KEY for visible issue comments.",
+      "multica-acp workspaces | agents [--workspace ID_OR_SLUG] | doctor [--workspace ID_OR_SLUG] | serve [--workspace ID_OR_SLUG]\nUses Multica CLI credentials. One workspace = one ACP provider; every visible agent in that workspace appears as a selectable model. Chat is the default. Use /mc:issue KEY for visible issue comments.",
     );
     return;
   }
@@ -77,7 +76,6 @@ async function main() {
   }
   const api = new API(config({ workspace: workspaceId }));
   const scope = JSON.stringify([api.c.server, api.c.workspace]);
-  const file = join(home, "agent.json");
   if (command !== "serve") {
     const agents = sortAgents(await api.agents());
     if (command === "doctor") {
@@ -90,55 +88,18 @@ async function main() {
         JSON.stringify(a.name),
         a.runtime_availability ?? "unknown",
       );
-    if (command === "agents") return;
-    let choice = parsed.agent;
-    if (!choice) {
-      const rl = createInterface({
-        input: process.stdin,
-        output: process.stdout,
-      });
-      try {
-        choice = (await rl.question("Agent ID or exact name: ")).trim();
-      } finally {
-        rl.close();
-      }
-    }
-    const matches = agents.filter((a) => a.id === choice || a.name === choice);
-    if (matches.length !== 1)
-      throw new acp.RequestError(-32000, "Select one agent by ID");
-    mkdirSync(home, { recursive: true, mode: 0o700 });
-    writeFileSync(file, JSON.stringify({ scope, agent: matches[0].id }), {
-      mode: 0o600,
-    });
-    console.log("Saved. Use multica-acp serve in your ACP client.");
     return;
   }
-  const saved = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const initialAgents = sortAgents(await api.agents());
-  let pinnedAgent: Agent | null = null;
-  let defaultAgent: Agent;
-  if (parsed.agent) {
-    const matches = initialAgents.filter(
-      (a) => a.id === parsed.agent || a.name === parsed.agent,
+  if (!initialAgents.length)
+    throw new acp.RequestError(
+      -32000,
+      "No visible agents in this workspace. Run multica-acp agents",
     );
-    if (matches.length !== 1)
-      throw new acp.RequestError(
-        -32000,
-        "Agent unavailable or ambiguous. Run multica-acp agents",
-      );
-    pinnedAgent = matches[0];
-    defaultAgent = pinnedAgent;
-  } else {
-    if (!initialAgents.length)
-      throw new acp.RequestError(
-        -32000,
-        "No visible agents in this workspace. Run multica-acp agents",
-      );
-    const preferred =
-      process.env.MULTICA_ACP_AGENT ||
-      (saved.scope === scope && typeof saved.agent === "string" && saved.agent);
-    defaultAgent = pickDefaultAgent(initialAgents, preferred);
-  }
+  const defaultAgent = pickDefaultAgent(
+    initialAgents,
+    process.env.MULTICA_ACP_AGENT,
+  );
   let catalog = initialAgents;
   let catalogAt = Date.now();
   async function refreshCatalog(force = false): Promise<Agent[]> {
@@ -155,9 +116,7 @@ async function main() {
     return catalog;
   }
   function selectableAgents(): Agent[] {
-    if (!pinnedAgent) return catalog;
-    const latest = catalog.find((a) => a.id === pinnedAgent.id);
-    return [latest ?? pinnedAgent];
+    return catalog;
   }
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const { DatabaseSync } = await import("node:sqlite");
@@ -353,19 +312,13 @@ async function main() {
     replay: boolean,
     initialConfigOptions?: readonly acp.InitialSessionConfigOption[],
   ) {
-    const row = (
-      pinnedAgent
-        ? db
-            .prepare(
-              "SELECT agent, remote FROM sessions WHERE id=? AND scope=? AND agent=? AND cwd=?",
-            )
-            .get(sessionId, scope, pinnedAgent.id, cwd)
-        : db
-            .prepare(
-              "SELECT agent, remote FROM sessions WHERE id=? AND scope=? AND cwd=?",
-            )
-            .get(sessionId, scope, cwd)
-    ) as { agent?: string; remote?: string } | undefined;
+    const row = db
+      .prepare(
+        "SELECT agent, remote FROM sessions WHERE id=? AND scope=? AND cwd=?",
+      )
+      .get(sessionId, scope, cwd) as
+      | { agent?: string; remote?: string }
+      | undefined;
     if (!row)
       throw new acp.RequestError(
         -32000,
@@ -444,19 +397,9 @@ async function main() {
       const agents = selectableAgents();
       let selected = defaultAgent;
       if (sessionId) {
-        const row = (
-          pinnedAgent
-            ? db
-                .prepare(
-                  "SELECT agent FROM sessions WHERE id=? AND scope=? AND agent=? AND cwd=?",
-                )
-                .get(sessionId, scope, pinnedAgent.id, cwd)
-            : db
-                .prepare(
-                  "SELECT agent FROM sessions WHERE id=? AND scope=? AND cwd=?",
-                )
-                .get(sessionId, scope, cwd)
-        ) as { agent?: string } | undefined;
+        const row = db
+          .prepare("SELECT agent FROM sessions WHERE id=? AND scope=? AND cwd=?")
+          .get(sessionId, scope, cwd) as { agent?: string } | undefined;
         if (!row) {
           throw acp.RequestError.resourceNotFound(sessionId);
         }

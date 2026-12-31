@@ -17,35 +17,29 @@ import {
   sortAgents,
 } from "../dist/models.js";
 
-test("parseCliArgs parses workspace, agent and subcommands and rejects invalid flags", () => {
+test("parseCliArgs parses workspace and subcommands and rejects invalid flags", () => {
   assert.deepEqual(parseCliArgs([]), {
     command: "serve",
-    agent: undefined,
     workspace: undefined,
   });
   assert.deepEqual(parseCliArgs(["workspaces"]), {
     command: "workspaces",
-    agent: undefined,
     workspace: undefined,
   });
   assert.deepEqual(parseCliArgs(["serve", "--workspace", "sit"]), {
     command: "serve",
-    agent: undefined,
     workspace: "sit",
   });
-  assert.deepEqual(
-    parseCliArgs(["serve", "-w", "sit", "--agent", "AAP-DEV"]),
-    {
-      command: "serve",
-      agent: "AAP-DEV",
-      workspace: "sit",
-    },
-  );
+  assert.deepEqual(parseCliArgs(["serve", "-w", "sit"]), {
+    command: "serve",
+    workspace: "sit",
+  });
   assert.deepEqual(parseCliArgs(["agents", "--workspace", "ws-1"]), {
     command: "agents",
-    agent: undefined,
     workspace: "ws-1",
   });
+  assert.throws(() => parseCliArgs(["setup"]));
+  assert.throws(() => parseCliArgs(["serve", "--agent", "AAP-DEV"]));
   assert.throws(() => parseCliArgs(["workspaces", "--workspace", "sit"]));
   assert.throws(() => parseCliArgs(["serve", "--workspace"]));
   assert.throws(() =>

@@ -5,12 +5,10 @@ export const MODEL_CONFIG_ID = "model";
 
 export type ParsedCliArgs = {
   command: string;
-  agent?: string;
   workspace?: string;
 };
 
-const COMMANDS_WITH_WORKSPACE = new Set(["agents", "doctor", "setup", "serve"]);
-const COMMANDS_WITH_AGENT = new Set(["setup", "serve"]);
+const COMMANDS_WITH_WORKSPACE = new Set(["agents", "doctor", "serve"]);
 
 export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   const [command = "serve", ...rest] = argv;
@@ -20,10 +18,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   ) {
     return { command };
   }
-  if (!["workspaces", "agents", "doctor", "setup", "serve"].includes(command)) {
+  if (!["workspaces", "agents", "doctor", "serve"].includes(command)) {
     throw new acp.RequestError(-32000, "Invalid command. See --help");
   }
-  let agent: string | undefined;
   let workspace: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
@@ -39,20 +36,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       i++;
       continue;
     }
-    if (
-      flag === "--agent" &&
-      COMMANDS_WITH_AGENT.has(command) &&
-      value &&
-      !value.startsWith("-") &&
-      agent === undefined
-    ) {
-      agent = value;
-      i++;
-      continue;
-    }
     throw new acp.RequestError(-32000, "Invalid command. See --help");
   }
-  return { command, agent, workspace };
+  return { command, workspace };
 }
 
 export function matchWorkspace(

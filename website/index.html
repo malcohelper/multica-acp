@@ -519,9 +519,9 @@
           <article class="step-row">
             <b>02</b>
             <div>
-              <h3>Choose your agent.</h3>
+              <h3>List your workspaces.</h3>
               <div class="shell">
-                <code>multica-acp setup</code><button>Copy</button>
+                <code>multica-acp workspaces</code><button>Copy</button>
               </div>
             </div>
           </article>
@@ -530,15 +530,18 @@
             <div>
               <h3>Connect T3 Code.</h3>
               <p>
-                In Settings → Providers, choose Add provider → Set up manually →
-                Run a local command.
+                In Settings → Providers, add one provider per workspace (Set up
+                manually → Run a local command). Every visible agent in that
+                workspace appears as a selectable model.
               </p>
               <div class="shell">
                 <code>multica-acp</code><button>Copy</button>
               </div>
               <p>
-                Use <code>serve</code> as a separate argument. Open a new thread
-                and send <code>mc: status</code>.
+                Use <code>serve</code>, <code>--workspace</code> and your
+                workspace slug as separate arguments (or just <code>serve</code>
+                for your default workspace). Type <code>/mc</code> for slash
+                command autocomplete.
               </p>
             </div>
           </article>

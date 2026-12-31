@@ -283,7 +283,7 @@ test(
     const start = async () => {
       const p = spawn(
         process.execPath,
-        ["dist/cli.js", "serve", "--agent", "Test"],
+        ["dist/cli.js", "serve"],
         {
           env: {
             ...process.env,
@@ -647,7 +647,7 @@ function testRecovery(enabled) {
       const start = async () => {
         const p = spawn(
           process.execPath,
-          ["dist/cli.js", "serve", "--agent", "Test"],
+          ["dist/cli.js", "serve"],
           {
             env: {
               ...process.env,
@@ -831,7 +831,7 @@ test(
     const start = async () => {
       const p = spawn(
         process.execPath,
-        ["dist/cli.js", "serve", "--agent", "Test"],
+        ["dist/cli.js", "serve"],
         {
           env: {
             ...process.env,
@@ -1080,7 +1080,7 @@ test(
     const start = async (extraEnv = {}) => {
       const p = spawn(
         process.execPath,
-        ["dist/cli.js", "serve", "--agent", "Test"],
+        ["dist/cli.js", "serve"],
         {
           env: {
             ...process.env,
