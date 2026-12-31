@@ -58,6 +58,10 @@ export function chatSync(db: DatabaseSync) {
   }
   return {
     mark,
+    markSent(session: string, remote: string, messageId: string, attachmentIds: string[]) {
+      put.run(session, remote, "m:" + messageId);
+      for (const id of attachmentIds) put.run(session, remote, "f:" + id);
+    },
     async pull(
       session: string,
       remote: string,
