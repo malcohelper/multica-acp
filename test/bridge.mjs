@@ -399,7 +399,7 @@ test(
     const local = saved.match(/\]\((.+hello\.md)\)/)[1];
     assert.equal(readFileSync(local, "utf8"), "Hello world!\n");
     assert.match(saved, /Hello world/);
-    assert.equal((await run("mc: files")).updates.join(""), saved);
+    assert.equal((await run("mc: files")).updates.join("").split("\n\n").slice(1).join("\n\n"), saved);
     external.push(
       { id: "web1", role: "user", content: "from web" },
       {
@@ -429,8 +429,8 @@ test(
       (await run("mc: sync all")).updates.join(""),
       /hello.md[\s\S]*from web/,
     );
-    assert.match((await run("/mc runs")).updates[0], /abc · running/);
-    assert.match((await run("/mc usage")).updates[0], /output 2/);
+    assert.match((await run("/mc runs")).updates[0], /abc \| running/);
+    assert.match((await run("/mc usage")).updates[0], /Output \| 2/);
     assert.ok((await run("/mc post run")).error);
     assert.equal(posts, 0);
     await run("/mc post run", true);
@@ -454,7 +454,7 @@ test(
       (await run("/mc context add a.txt b.txt")).updates[0],
       /Pinned 2 file\(s\)/,
     );
-    assert.match((await run("/mc status")).updates[0], /context 2 files/);
+    assert.match((await run("/mc status")).updates[0], /Context \| 2 files/);
     assert.match((await run("/mc context")).updates[0], /a\.txt[\s\S]*b\.txt/);
     await run("/mc file", true);
     const multiDiff = (await run("/mc review")).updates[0];
@@ -465,7 +465,7 @@ test(
     assert.equal(readFileSync(fileB, "utf8"), "TWO\n");
     assert.match((await run("/mc context rm b.txt")).updates[0], /a\.txt/);
     assert.match((await run("/mc context clear")).updates[0], /Cleared/);
-    assert.match((await run("/mc status")).updates[0], /context 0 files/);
+    assert.match((await run("/mc status")).updates[0], /Context \| 0 files/);
 
     assert.match(
       (
@@ -473,7 +473,7 @@ test(
           "<t3_code_instructions>local rules</t3_code_instructions>\n<user_request>\nmc: status\n</user_request>\n<runtime_info>acpRegistry</runtime_info>",
         )
       ).updates[0],
-      /context 0 files/,
+      /Context \| 0 files/,
     );
     const envelope =
       "Context handoff (full_thread_summary):\nProvider context handoff. Thread: test.\n\n[Historical user; user_message; thread=test; item=abc; status=completed]\nProject Alpha\n\nUser message:\n";
@@ -490,7 +490,7 @@ test(
     );
     assert.match(
       (await run("mc: handoff off")).updates.join(""),
-      /handoff off/,
+      /Mode \| off/,
     );
     const denied = await b.call("session/prompt", prompt("deny"));
     assert.match(denied.error.message, /403/);
@@ -675,7 +675,7 @@ function testRecovery(enabled) {
             if (msg.id === id) return { ...msg, updates };
             if (msg.params?.update?.sessionUpdate === "available_commands_update")
               continue;
-            updates.push(msg.params.update.content.text);
+            if (msg.params?.update?.sessionUpdate === "agent_message_chunk") updates.push(msg.params.update.content.text);
           }
         }
         await call("initialize", {
@@ -859,7 +859,7 @@ test(
           if (msg.id === id) return { ...msg, updates };
           if (msg.params?.update?.sessionUpdate === "available_commands_update")
             continue;
-          updates.push(msg.params.update.content.text);
+          if (msg.params?.update?.sessionUpdate === "agent_message_chunk") updates.push(msg.params.update.content.text);
         }
       }
       await call("initialize", { protocolVersion: 1, clientCapabilities: {} });

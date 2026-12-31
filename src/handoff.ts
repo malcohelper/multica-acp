@@ -1,3 +1,4 @@
+import { metrics } from "./markdown.js";
 import type { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { unwrapClientPrompt } from "./prompt.js";
@@ -169,23 +170,19 @@ export function handoffs(db: DatabaseSync) {
       limit(s);
       save(id, s);
     },
+    summary(id: string) {
+      const s = read(id);
+      return s.mode + " · " + s.strategy + " · " + s.pending.length + " pending";
+    },
     status(id: string) {
       const s = read(id);
-      return (
-        "handoff " +
-        s.mode +
-        " · " +
-        s.strategy +
-        " · " +
-        s.pending.length +
-        " pending · " +
-        s.bytes +
-        " B last input · " +
-        Buffer.byteLength(render(s.pending)) +
-        " B pending · " +
-        s.sent +
-        " B last sent"
-      );
+      return metrics("Handoff", [
+        ["Mode", s.mode], ["Strategy", s.strategy],
+        ["Pending", s.pending.length + " pending"],
+        ["Last input", s.bytes + " B"],
+        ["Pending size", Buffer.byteLength(render(s.pending)) + " B"],
+        ["Last sent", s.sent + " B"],
+      ]);
     },
     preview(id: string) {
       return render(read(id).pending);

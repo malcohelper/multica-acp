@@ -120,7 +120,7 @@ test(
           JSON.stringify({ jsonrpc: "2.0", method, params, id }) + "\n",
         );
         const texts = [];
-        const cmdUpdates = [];
+        const cmdUpdates = [], tools = [];
         for (;;) {
           const msg = await readNext();
           if (msg.method === "session/request_permission") {
@@ -138,8 +138,9 @@ test(
             );
             continue;
           }
-          if (msg.id === id) return { ...msg, texts, cmdUpdates };
+          if (msg.id === id) return { ...msg, texts, cmdUpdates, tools };
           const upd = msg.params?.update;
+          if (upd?.toolCallId) tools.push(upd);
           if (upd?.sessionUpdate === "available_commands_update") {
             commandEvents.push({
               sessionId: msg.params.sessionId,
@@ -195,6 +196,30 @@ test(
       prompt: [{ type: "text", text: "/mc:status " }],
     });
     assert.match(statusTurn.texts.join(""), /Test/);
+
+    assert.deepEqual(statusTurn.tools.map(t => t.status), ["in_progress", "completed"]);
+    assert.equal(statusTurn.tools[0].toolCallId, statusTurn.tools[1].toolCallId);
+    assert.equal(statusTurn.tools[0].rawInput.command, "/mc:status");
+    const help = await a.call("session/prompt", {
+      sessionId, prompt: [{type:"text", text:"/mc "}],
+    });
+    assert.equal(help.cmdUpdates[0].length, CHAT_COMMANDS.length);
+    assert.match(help.texts.join(""), /Show agent status/);
+    const bad = await a.call("session/prompt", {
+      sessionId, prompt: [{type:"text", text:"/mc:sync PRIVATE_ARG"}],
+    });
+    assert.deepEqual(bad.tools.map(t => t.status), ["in_progress", "failed"]);
+    assert.doesNotMatch(JSON.stringify(bad.tools), /PRIVATE_ARG/);
+    const failed = await a.call("session/prompt", {
+      sessionId, prompt: [{type:"text", text:"/mc:apply"}],
+    });
+    assert.ok(failed.error);
+    assert.match(failed.texts.join(""), /Failed.*mc:review/s);
+    assert.equal(failed.tools.at(-1).rawOutput.exitCode, 1);
+    assert.equal(statusTurn.tools.at(-1).rawOutput.exitCode, 0);
+    assert.match(statusTurn.texts.join(""), /✅ \/mc:status +Success/);
+    assert.match(statusTurn.texts.join(""), /\| Mode \| Chat \|/);
+    assert.equal(failed.tools.at(-1).status, "failed");
 
     // 3. Switching into Issue Mode via /mc:issue updates availableCommands
     const enterIssue = await a.call(

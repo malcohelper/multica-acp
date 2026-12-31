@@ -1,3 +1,4 @@
+import {metrics} from "./markdown.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -306,13 +307,11 @@ export function issueMode(
       api.get(base + "/task-runs", run.array(), undefined, signal);
     const comments = () =>
       api.get(base + "/comments", comment.array(), undefined, signal);
-    const status =
-      "Issue Mode · " +
-      b.label +
-      " · " +
-      agent.name +
-      " · " +
-      (b.task || b.comment || (b.request ? "post unconfirmed" : "idle"));
+    const status = metrics("Issue Mode", [
+      ["Issue", b.label], ["Agent", agent.name],
+      ["Run", b.task ?? "—"], ["Comment", b.comment ?? "—"],
+      ["Request", b.comment ? "Posted" : b.request ? "Unconfirmed" : "Idle"],
+    ]);
     if (cmd === "files" && !arg) {
       const allFiles = (await comments()).flatMap((c) => c.attachments ?? []);
       if (!allFiles.length) return "No issue attachments.";

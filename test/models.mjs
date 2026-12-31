@@ -356,6 +356,6 @@ test(
       sessionId: sid,
       prompt: [{ type: "text", text: "/mc:status" }],
     });
-    assert.match(status.texts.join(""), /^AAP-QC · offline/);
+    assert.match(status.texts.join(""), /### 🔴 AAP-QC · offline/);
   },
 );

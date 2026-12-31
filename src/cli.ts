@@ -36,6 +36,7 @@ import { sessionMemory } from "./memory.js";
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
 import { issueMode } from "./issue-mode.js";
+import { cell, metrics, table } from "./markdown.js";
 import { commandsForMode, normalizeCommand } from "./commands.js";
 import {
   extractAcpBlocks,
@@ -52,9 +53,15 @@ import {
   resolveWorkspaceId,
   sortAgents,
 } from "./models.js";
-const VERSION = "0.8.1";
-const HELP_COMMANDS =
-  "Slash commands (/mc:<cmd>, /mc <cmd>, or mc: <cmd>):\n/mc:issue KEY · /mc:resume · /mc:steer TEXT · /mc:cancel · /mc:chat · /mc:status · /mc:sync [all] · /mc:files · /mc:download ID · /mc:handoff [status|preview|compact|on|off] · /mc:memory [on|off] · /mc:forget · /mc:usage · /mc:context [add|rm|clear PATH...] · /mc:file [PATH...] (instruction on next line) · /mc:review · /mc:apply · /mc:link KEY · /mc:runs · /mc:post TASK · /mc:unlink";
+const VERSION = "0.8.2";
+function commandHelp(issue: boolean) {
+  return [
+    issue ? "### Issue Mode commands" : "### Slash commands · Chat Mode", "",
+    ...commandsForMode(issue).map(({ name, input, description }) =>
+      "- `/" + name + (input?.hint ? " " + input.hint : "") + "` — " + description,
+    ),
+  ].join("\n");
+}
 
 async function main() {
   const parsed = parseCliArgs(process.argv.slice(2));
@@ -354,6 +361,7 @@ async function main() {
       );
       if (target.id !== activeAgent.id && !issues.read(sessionId)) {
         switchSessionAgent(sessionId, target);
+        await advertiseCommands(sessionId);
         activeAgent = sessionAgent(sessionId);
         remote = loaded.get(sessionId) ?? "";
       }
@@ -474,6 +482,7 @@ async function main() {
         if (!target)
           throw acp.RequestError.invalidParams(`Unknown agent: ${value}`);
         switchSessionAgent(sessionId, target);
+        await advertiseCommands(sessionId);
         return {
           configOptions: buildModelConfigOptions(
             agents,
@@ -498,6 +507,7 @@ async function main() {
         if (!target)
           throw acp.RequestError.invalidParams(`Unknown agent: ${modelId}`);
         switchSessionAgent(sessionId, target);
+        await advertiseCommands(sessionId);
         return {};
       },
     )
@@ -552,6 +562,12 @@ async function main() {
         ctl.signal,
         AbortSignal.timeout(30 * 60 * 1000),
       ]);
+      let commandId: string | undefined;
+      let commandFailed = false;
+      let commandTitle = "";
+      const banner = (failed: boolean) =>
+        "```text\n" + (failed ? "❌ " : "✅ ") + commandTitle.padEnd(16) +
+        (failed ? "Failed" : "Success") + "\n```\n\n";
       try {
         const say = async (text: string) =>
           emit(sessionId, { id: "local", role: "assistant", content: text });
@@ -595,8 +611,13 @@ async function main() {
               "[Multica] No eligible T3 history. Only completed chat and plan entries can transfer.\n\n",
           });
         const done = async (text: string) => {
-          await say(text);
+          const detailed = /^\/mc(?::(?:status|usage|runs|history|files|context|handoff|review|memory))?$/.test(commandTitle);
+          await say((commandFailed || detailed ? banner(commandFailed) : "") + text);
           return { stopReason: "end_turn" as const };
+        };
+        const usageError = async (text: string) => {
+          commandFailed = true;
+          return await done("> ⚠️ " + text);
         };
         const allow = async (
           title: string,
@@ -667,6 +688,23 @@ async function main() {
         let sharedFiles: Snapshot[] = [];
         content = normalizeCommand(unwrapDelegateCommand(content));
         const wasIssueMode = Boolean(issues.read(sessionId));
+        const command = content.trim().match(/^\/mc(?:[ \t]+([a-z]+))?(?=\s|$)/);
+        if (command) {
+          const name = command[1] ? "mc:" + command[1] : "mc";
+          const known = commandsForMode(wasIssueMode).some(c => c.name === name);
+          const title = known ? "/" + name : "/mc";
+          commandTitle = title;
+          commandId = randomUUID();
+          await toolCall({
+            toolCallId: commandId, kind: "execute", title,
+            rawInput: { command: title }, status: "in_progress",
+          });
+          if (content.trim() === "/mc" || content.trim() === "/mc help") {
+            if (!standalone || uploads.length) fail("Use a standalone text command");
+            await advertiseCommands(sessionId);
+            return await done(commandHelp(wasIssueMode));
+          }
+        }
         const issueReply = await issues.handle({
           download: (file) =>
             viewer.view(sessionId, file, signal, allow, false),
@@ -690,6 +728,7 @@ async function main() {
           await advertiseCommands(sessionId).catch(() => {});
         }
         if (issueReply !== null) {
+          if (issueReply && commandId) return await done(issueReply);
           if (issueReply) await say(issueReply);
           return { stopReason: "end_turn" as const };
         }
@@ -749,27 +788,27 @@ async function main() {
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
           if (cmd === "sync") {
             if (lines.length || !["", "all"].includes(arg))
-              return done("Use mc: sync [all]");
+              return await usageError("Use mc: sync [all]");
             if (!(await pull(arg === "all")))
-              return done("No remote chat yet. Send a message first.");
-            return done("Multica chat synced.");
+              return await done("No remote chat yet. Send a message first.");
+            return await done("Multica chat synced.");
           }
           if (cmd === "files" || cmd === "download") {
             if (lines.length || (cmd === "files" ? arg : !arg))
-              return done("Use mc: files or mc: download ID");
+              return await usageError("Use mc: files or mc: download ID");
             if (!remote)
-              return done("No remote chat yet. Send a message first.");
+              return await done("No remote chat yet. Send a message first.");
             const files = (await api.history(remote, signal)).flatMap(
               (m) => m.attachments ?? [],
             );
             if (cmd === "files")
-              return done(
+              return await done(
                 (await show(files.reverse())) || "No attachments in this chat.",
               );
             const file = files.find((f) => f.id === arg);
             if (!file)
               fail("Attachment not found in this chat. Use mc: files.");
-            return done(
+            return await done(
               await viewer.view(sessionId, file, signal, allow, false),
             );
           }
@@ -778,11 +817,11 @@ async function main() {
               lines.length ||
               !["", "status", "preview", "compact", "on", "off"].includes(arg)
             )
-              return done("Use mc: handoff [status|preview|compact|on|off]");
+              return await usageError("Use mc: handoff [status|preview|compact|on|off]");
             if (arg === "compact" || arg === "on" || arg === "off")
               transfer.mode(sessionId, arg);
             const preview = transfer.preview(sessionId);
-            return done(
+            return await done(
               transfer.status(sessionId) +
                 (arg === "preview"
                   ? "\n\n" + (preview || "No pending history.")
@@ -794,17 +833,17 @@ async function main() {
               lines.length ||
               (cmd === "forget" ? arg : !["", "on", "off"].includes(arg))
             )
-              return done("Use mc: memory [on|off] or mc: forget");
+              return await usageError("Use mc: memory [on|off] or mc: forget");
             if (cmd === "forget") {
               memory.clear(sessionId, true);
               transfer.mode(sessionId, "off");
-              return done(
+              return await done(
                 "Local memory and transcript cleared. Handoff cleared and disabled. Memory and transcript caching disabled for this session. T3 and Multica history unchanged.",
               );
             }
             if (arg === "on") memory.enable(sessionId);
             if (arg === "off") memory.clear(sessionId, false);
-            return done(
+            return await done(
               memory.status(sessionId) +
                 (arg === "on"
                   ? " · Future text turns saved locally in plaintext and resent after a chat 404."
@@ -815,24 +854,23 @@ async function main() {
             const pinned = pinnedPaths(sessionId);
             const streamMode =
               realtime.status() === "connected" ? "ws" : "poll";
-            return done(
-              [
-                agent.name,
-                (await api.agents()).find((a) => a.id === agent.id)
-                  ?.runtime_availability ?? "unknown",
-                "stream " + streamMode,
-                memory.status(sessionId),
-                transfer.status(sessionId),
-                "context " + pinned.length + " files",
-                "issue " + (state.issue ?? "none"),
-                "last chat run " + (state.task ?? "none"),
-              ].join(" · "),
-            );
+            const availability = (await api.agents()).find(a => a.id === agent.id)?.runtime_availability ?? "unknown";
+            const icon = availability === "online" ? "🟢" : availability === "offline" ? "🔴" : "⚪";
+            return await done(metrics(icon + " " + cell(agent.name) + " · " + cell(availability), [
+              ["Workspace", parsed.workspace || api.c.workspace],
+              ["Mode", "Chat"],
+              ["Streaming", streamMode === "ws" ? "WebSocket" : "Polling"],
+              ["Memory", memory.status(sessionId).replace(/^memory /, "")],
+              ["Handoff", transfer.summary(sessionId)],
+              ["Context", pinned.length + (pinned.length === 1 ? " file" : " files")],
+              ["Issue", state.issue || "—"],
+              ["Last chat run", state.task || "—"],
+            ]));
           }
           if (cmd === "usage")
-            return done(
+            return await done(
               state.task
-                ? (await usage(api, String(state.task), signal)) ||
+                ? (await usage(api, String(state.task), signal, true)) ||
                     "No reported usage"
                 : "No chat run",
             );
@@ -842,19 +880,19 @@ async function main() {
             if (!sub || sub === "list") {
               const pinned = pinnedPaths(sessionId);
               if (!pinned.length)
-                return done(
+                return await done(
                   "No pinned context files. Use /mc context add PATH [PATH...]",
                 );
               const rows = pinned.map((p) => {
                 try {
                   const s = snapshot(cwd, p);
-                  return `${p} · ${s.bytes} B`;
+                  return [p, s.bytes + " B"];
                 } catch {
-                  return `${p} · unavailable`;
+                  return [p, "Unavailable"];
                 }
               });
-              return done(
-                rows.join("\n") +
+              return await done(
+                table(["Pinned file", "Size"], rows) +
                   "\n\nPinned files stay local until you run /mc file.",
               );
             }
@@ -862,7 +900,7 @@ async function main() {
               db.prepare("DELETE FROM context_files WHERE session=?").run(
                 sessionId,
               );
-              return done("Cleared pinned context files.");
+              return await done("Cleared pinned context files.");
             }
             if (sub === "add" || sub === "rm") {
               const rest = arg.trim().slice(sub.length).trim();
@@ -875,7 +913,7 @@ async function main() {
                 );
                 for (const p of targets) del.run(sessionId, p);
                 const left = pinnedPaths(sessionId);
-                return done(
+                return await done(
                   "Context files: " + (left.length ? left.join(", ") : "none"),
                 );
               }
@@ -894,7 +932,7 @@ async function main() {
               );
               for (const f of checked) put.run(sessionId, f.name);
               const total = checked.reduce((sum, f) => sum + f.bytes, 0);
-              return done(
+              return await done(
                 `Pinned ${checked.length} file(s) (${total} B): ${checked.map((f) => f.name).join(", ")}.\nRun /mc file to share with approval.`,
               );
             }
@@ -908,7 +946,7 @@ async function main() {
               item.id,
               sessionId,
             );
-            return done(
+            return await done(
               "Linked " +
                 item.identifier +
                 " · " +
@@ -920,12 +958,12 @@ async function main() {
             db.prepare("UPDATE tracking SET issue=NULL WHERE session=?").run(
               sessionId,
             );
-            return done("Unlinked");
+            return await done("Unlinked");
           }
           if (cmd === "runs" || cmd === "post") {
             if (!state.issue) fail("Use /mc link KEY first");
             if (cmd === "runs")
-              return done(await report(api, String(state.issue), signal));
+              return await done(await report(api, String(state.issue), signal));
             const item = await issue(api, String(state.issue), signal);
             const body = [arg, ...lines].join("\n").trim();
             if (!body) fail("Provide a task description");
@@ -941,7 +979,7 @@ async function main() {
               { content: comment },
               signal,
             );
-            return done(
+            return await done(
               "Posted to " +
                 item.identifier +
                 ". Check /mc runs for execution status.",
@@ -951,14 +989,17 @@ async function main() {
             const patchSet = patches.get(sessionId);
             if (!patchSet) fail("No pending patch from /mc file");
             if (cmd === "review")
-              return done("```diff\n" + patchSet.diff + "```");
+              return await done("```diff\n" + patchSet.diff + "```");
             const names = patchSet.edits.map((e) => e.file.name).join(", ");
             await allow("Apply " + names, patchSet.diff, patchSet);
             commitPatches(patchSet);
             patches.delete(sessionId);
-            return done("Applied " + names);
+            return await done("Applied " + names);
           }
-          if (cmd !== "file") return done(HELP_COMMANDS);
+          if (cmd !== "file") {
+            commandFailed = true;
+            return await done("> ⚠️ Unknown command or invalid arguments.\n\n" + commandHelp(false));
+          }
           const targets = arg.trim() ? parsePaths(arg) : pinnedPaths(sessionId);
           if (!targets.length)
             fail("Specify file path(s) or pin files with /mc context add PATH");
@@ -1229,6 +1270,13 @@ async function main() {
           await emitChain;
         }
       } catch (e) {
+        commandFailed = true;
+        if (commandId && !signal.aborted && e instanceof acp.RequestError) {
+          const detail = e.message.includes("No pending patch")
+            ? "No pending patch. Run `/mc:file PATH` first, then check `/mc:review`."
+            : cell(e.message.replace(/^.*?error -?\d+: /i, ""));
+          await emit(sessionId, {id:"local",role:"assistant",content:banner(true) + "> " + detail});
+        }
         if (ctl.signal.aborted) return { stopReason: "cancelled" };
         if (signal.aborted)
           throw new acp.RequestError(
@@ -1238,6 +1286,17 @@ async function main() {
         throw e;
       } finally {
         active.delete(sessionId);
+        if (commandId) {
+          await conn.client.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: commandId,
+              rawOutput: { exitCode: commandFailed || signal.aborted ? 1 : 0 },
+              status: commandFailed || signal.aborted ? "failed" : "completed",
+            },
+          }).catch(() => {});
+        }
       }
     });
   const conn = app.connect(stream);

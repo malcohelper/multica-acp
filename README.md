@@ -31,7 +31,7 @@ multica-acp agents --workspace <slug-or-id>
 | Command      | `multica-acp`                                   |
 | Arguments    | `serve`, `--workspace`, `sit` *(or just `serve` for your default workspace)* |
 
-Start a thread with your Multica workspace provider, pick any agent from T3's model selector, and type `/mc` to browse native slash command suggestions (with descriptions and argument hints, such as `/mc:status`, `/mc:issue`, `/mc:handoff`, `/mc:sync`, `/mc:file`). The slash command list updates automatically when switching between Chat Mode and Issue Mode. Then type a regular message to chat.
+Start a thread with your Multica workspace provider, pick any agent from T3's model selector, and type `/mc` to browse native slash command suggestions (with descriptions and argument hints, such as `/mc:status`, `/mc:issue`, `/mc:handoff`, `/mc:sync`, `/mc:file`). The slash command list updates automatically when switching between Chat Mode and Issue Mode. Press Enter on `/mc` to refresh suggestions and display the current command reference. Commands emit ACP execution events with the command name only, so clients can show progress and completion or failure without exposing arguments. Then type a regular message to chat.
 
 <details>
 <summary>Multiple workspaces, desktop PATH and connection checks</summary>
