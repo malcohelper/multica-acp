@@ -31,21 +31,27 @@ function clean(text: string) {
 
 export function sessionMemory(
   db: DatabaseSync,
+  agentFor: (session: string) => string,
   defaultEnabled = process.env.MULTICA_ACP_MEMORY !== "0",
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS memory (
     session TEXT PRIMARY KEY, enabled INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
     turns TEXT NOT NULL DEFAULT '[]', forgotten INTEGER NOT NULL DEFAULT 0)`);
+  // Legacy turns have no reliable owner after a model switch. Only inherit
+  // session preferences. Never use the old buffer to seed an agent.
+  db.exec(`CREATE TABLE IF NOT EXISTS agent_memory (
+    session TEXT NOT NULL, agent TEXT NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
+    turns TEXT NOT NULL, PRIMARY KEY(session,agent))`);
+  const lookup = db.prepare(`SELECT m.enabled, m.forgotten, a.pending, a.turns
+    FROM memory m LEFT JOIN agent_memory a ON a.session=m.session AND a.agent=?
+    WHERE m.session=?`);
   function read(session: string) {
-    const row = db.prepare("SELECT * FROM memory WHERE session=?").get(session);
+    const row = lookup.get(agentFor(session), session);
     return {
       enabled: row ? !!row.enabled : defaultEnabled,
       pending: !!row?.pending,
       forgotten: !!row?.forgotten,
-      // Pre-0.7 adapters could save a truncated T3 envelope as a normal turn.
-      turns: (JSON.parse(String(row?.turns ?? "[]")) as Turn[]).filter(
-        (t) => !t.user.startsWith("Context handoff ("),
-      ),
+      turns: JSON.parse(String(row?.turns ?? "[]")) as Turn[],
     };
   }
   return {
@@ -68,6 +74,7 @@ export function sessionMemory(
           `INSERT INTO memory(session,enabled,forgotten) VALUES(?,0,?)
           ON CONFLICT(session) DO UPDATE SET enabled=0,pending=0,turns='[]',forgotten=max(forgotten,excluded.forgotten)`,
         ).run(session, Number(forget));
+        db.prepare("DELETE FROM agent_memory WHERE session=?").run(session);
         if (forget)
           db.prepare("DELETE FROM transcript WHERE session=?").run(session);
         db.exec("COMMIT");
@@ -84,15 +91,17 @@ export function sessionMemory(
       if (!user || !assistant) return;
       const turns = [...m.turns, { user, assistant }].slice(-LIMIT);
       while (JSON.stringify(turns).length > 12000) turns.shift();
+      db.prepare("INSERT OR IGNORE INTO memory(session,enabled) VALUES(?,1)").run(session);
       db.prepare(
-        `INSERT INTO memory(session,enabled,turns) VALUES(?,1,?)
-         ON CONFLICT(session) DO UPDATE SET turns=excluded.turns WHERE memory.enabled=1`,
-      ).run(session, JSON.stringify(turns));
+        `INSERT INTO agent_memory(session,agent,turns)
+         SELECT session,?,? FROM memory WHERE session=? AND enabled=1
+         ON CONFLICT(session,agent) DO UPDATE SET turns=excluded.turns`,
+      ).run(agentFor(session), JSON.stringify(turns), session);
     },
     prepareRecovery(session: string) {
       db.prepare(
-        "UPDATE memory SET pending=1 WHERE session=? AND enabled=1 AND turns!='[]'",
-      ).run(session);
+        "UPDATE agent_memory SET pending=1 WHERE session=? AND agent=? AND turns!='[]'",
+      ).run(session, agentFor(session));
     },
     prefix(session: string) {
       const m = read(session);
@@ -102,8 +111,8 @@ export function sessionMemory(
     },
     delivered(session: string) {
       db.prepare(
-        "UPDATE memory SET pending=0 WHERE session=? AND pending=1",
-      ).run(session);
+        "UPDATE agent_memory SET pending=0 WHERE session=? AND agent=? AND pending=1",
+      ).run(session, agentFor(session));
     },
   };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { issueMode } from "../dist/issue-mode.js";
 
-async function replay(events, replies, result) {
+async function replay(events, replies, result, cursor = -1) {
   const db = new DatabaseSync(":memory:");
   const api = {
     async get(path, schema) {
@@ -17,7 +17,7 @@ async function replay(events, replies, result) {
             result,
           },
         ]);
-      if (path.endsWith("messages"))
+      if (path.split("?")[0] === "tasks/r/messages")
         return schema.parse(
           events.map((e, i) => ({ task_id: "r", seq: i + 1, ...e })),
         );
@@ -36,8 +36,9 @@ async function replay(events, replies, result) {
   db.exec(
     "INSERT INTO issue_mode(session,issue,label,request,comment) VALUES('s','iss','DEV-1','q','c')",
   );
+  db.prepare("UPDATE issue_mode SET task=?,seq=? WHERE session='s'").run("r", cursor);
   let text = "";
-  const calls = [];
+  const calls = [], updates = [], order = [];
   try {
     await mode.handle({
       session: "s",
@@ -48,10 +49,16 @@ async function replay(events, replies, result) {
         text += chunk;
       },
       think: () => {},
-      toolCall: (call) => calls.push(call),
-      toolUpdate: () => {},
+      toolCall: (call) => {
+        calls.push(call);
+        order.push("start-" + call.toolCallId);
+      },
+      toolUpdate: (update) => {
+        updates.push(update);
+        order.push("end-" + update.toolCallId);
+      },
     });
-    return { text, calls };
+    return { text, calls, updates, order };
   } finally {
     db.close();
   }
@@ -136,4 +143,57 @@ test("MCP results retain readable text when Multica cuts off JSON", async () => 
     output_truncated: true,
   }, new Map());
   assert.equal(update.content[0].content.text, "Rich Text Editor\nAlignment\n[Output truncated by Multica]");
+});
+
+const start = (call_id) => ({
+  type: "tool_use",
+  tool: "Bash",
+  call_id,
+  input: { command: "pwd" },
+});
+const result = (call_id) => ({ type: "tool_result", call_id, output: "ok" });
+
+test("issue resume only delivers unseen text and reopens unfinished calls before updates", async () => {
+  const events = [
+    { type: "text", content: "Hello " },
+    start("closed"),
+    result("closed"),
+    start("live"),
+    result("live"),
+    { type: "text", content: "world" },
+  ];
+  const resumed = await replay(events, ["Hello world"], undefined, 4);
+  assert.equal(resumed.text, "world");
+  assert.deepEqual(resumed.order, ["start-live", "end-live"]);
+  assert.equal(resumed.updates[0].content[0].content.text, "ok");
+  const afterAll = await replay(events, ["Hello world"], undefined, 6);
+  assert.equal(afterAll.text, "");
+  assert.deepEqual(afterAll.order, []);
+  const fallback = await replay(events.slice(0, 1), [], "Hello world", 1);
+  assert.equal(fallback.text, "world");
+});
+
+test("same-name calls finish by ID, ignore unknown results and close every missing result", async () => {
+  const ended = await replay(
+    [start("a"), start("b"), result("unknown"), result("b"), result("b")],
+    ["done"],
+  );
+  assert.deepEqual(ended.order, ["start-a", "start-b", "end-b", "end-a"]);
+  assert.deepEqual(
+    ended.updates.map((u) => u.status),
+    ["completed", "failed"],
+  );
+  assert.match(ended.updates[1].content[0].content.text, /without a result/);
+  const missing = await replay([start("a"), start("b")], ["done"]);
+  assert.deepEqual(missing.order, ["start-a", "start-b", "end-a", "end-b"]);
+  const anonymous = await replay(
+    [start(null), start(null), { ...result(null), tool: "Bash" }, result(null)],
+    ["done"],
+  );
+  assert.deepEqual(anonymous.order, [
+    "start-r:1",
+    "start-r:2",
+    "end-r:1",
+    "end-r:2",
+  ]);
 });
