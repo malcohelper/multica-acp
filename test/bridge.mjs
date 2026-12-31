@@ -793,6 +793,7 @@ test(
   { timeout: 30000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "multica-lazy-"));
+    let historyGets = 0;
     let created = 0, queued = false, finished = false, posts = 0, checks = 0;
     const server = createServer(async (req, res) => {
       if (req.url?.startsWith("/ws?")) {
@@ -810,6 +811,7 @@ test(
       const m = req.url?.match(/^\/api\/chat\/sessions\/([\w-]+)\/(.+)$/);
       assert.ok(m, `unexpected URL: ${req.url}`);
       const [, cid, rest] = m;
+      if (rest === "messages" && req.method === "GET") historyGets++;
       if (rest === "pending-task") {
         if (!queued) return reply({});
         if (++checks === 1) return reply({
@@ -840,6 +842,7 @@ test(
             content: `ok from ${cid}`,
             task_id: `t-${cid}`,
           },
+          ...(historyGets > 1 ? [{id:"external",role:"user",content:"web update"}] : []),
         ]);
       res.statusCode = 404;
       res.end();
@@ -938,7 +941,12 @@ test(
     // First real chat creates exactly one remote session; second turn reuses it.
     assert.match((await ask(b, "hello")).updates.join(""), /ok from lazy-1/);
     assert.equal(created, 1);
-    assert.match((await ask(b, "again")).updates.join(""), /ok from lazy-1/);
+    assert.equal(historyGets, 1);
+    const followup = (await ask(b, "again")).updates.join("");
+    assert.match(followup, /ok from lazy-1/);
+    assert.match(followup, /web update/);
+    assert.equal(historyGets, 2);
+    assert.doesNotMatch((await ask(b, "/mc:sync")).updates.join(""), /web update/);
     queued = true;
     const automatic = (await ask(b, "local request")).updates.join("");
     assert.equal(automatic, "delayed answer");

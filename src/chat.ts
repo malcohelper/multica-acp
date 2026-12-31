@@ -52,15 +52,46 @@ export function chatSync(db: DatabaseSync) {
   const initialized = db.prepare(
     "SELECT 1 FROM chat_seen WHERE session=? AND remote=? LIMIT 1",
   );
+  // Cache positive IDs only. Another adapter may insert delivery IDs,
+  // so a cache miss still consults SQLite. Retain only one remote at a time.
+  let owner = "",
+    chat = "";
+  const known = new Set<string>();
+  function note(session: string, remote: string, key: string) {
+    if (session !== owner || remote !== chat || known.size >= 32768) {
+      owner = session;
+      chat = remote;
+      known.clear();
+    }
+    if (key.length <= 256) known.add(key);
+  }
+  function seen(session: string, remote: string, key: string) {
+    if (owner === session && chat === remote && known.has(key)) return true;
+    if (!has.get(session, remote, key)) return false;
+    note(session, remote, key);
+    return true;
+  }
+  function record(session: string, remote: string, key: string) {
+    if (owner === session && chat === remote && known.has(key)) return;
+    put.run(session, remote, key);
+    note(session, remote, key);
+  }
   function mark(session: string, remote: string, m: Message) {
-    if (m.content) put.run(session, remote, "m:" + m.id);
-    for (const f of m.attachments ?? []) put.run(session, remote, "f:" + f.id);
+    if (m.content) record(session, remote, "m:" + m.id);
+    for (const f of m.attachments ?? []) record(session, remote, "f:" + f.id);
   }
   return {
     mark,
-    markSent(session: string, remote: string, messageId: string, attachmentIds: string[]) {
-      put.run(session, remote, "m:" + messageId);
-      for (const id of attachmentIds) put.run(session, remote, "f:" + id);
+    initialized: (session: string, remote: string) =>
+      Boolean(initialized.get(session, remote)),
+    markSent(
+      session: string,
+      remote: string,
+      messageId: string,
+      attachmentIds: string[],
+    ) {
+      record(session, remote, "m:" + messageId);
+      for (const id of attachmentIds) record(session, remote, "f:" + id);
     },
     async pull(
       session: string,
@@ -87,13 +118,16 @@ export function chatSync(db: DatabaseSync) {
         }
         const unseen = {
           ...m,
-          content:
-            !all && has.get(session, remote, "m:" + m.id) ? "" : m.content,
+          content: !all && seen(session, remote, "m:" + m.id) ? "" : m.content,
           attachments: m.attachments?.filter(
-            (f) => all || !has.get(session, remote, "f:" + f.id),
+            (f) => all || !seen(session, remote, "f:" + f.id),
           ),
         };
-        const content = display(unseen, await show(unseen.attachments ?? []));
+        if (!unseen.content && !unseen.attachments?.length) continue;
+        const content = display(
+          unseen,
+          unseen.attachments?.length ? await show(unseen.attachments) : "",
+        );
         if (!content) continue;
         await say(
           "**Multica · " +

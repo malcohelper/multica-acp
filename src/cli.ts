@@ -30,6 +30,7 @@ import {
   type Agent,
   type Message,
 } from "./api.js";
+import { cursorBatch, PrefixCache } from "./checkpoints.js";
 import { ChatEvents, TaskTools } from "./task-events.js";
 import { RealtimeClient } from "./realtime.js";
 import { unwrapClientPrompt, unwrapDelegateCommand } from "./prompt.js";
@@ -170,6 +171,9 @@ async function main() {
     "CREATE TABLE IF NOT EXISTS transcript (session TEXT, id TEXT, role TEXT, content TEXT, PRIMARY KEY(session,id))",
   );
 
+  const prefixes = new PrefixCache();
+  const dropPending = db.prepare("DELETE FROM chat_pending WHERE session=? AND remote=? AND task=?");
+  const saveCursor = db.prepare("UPDATE chat_pending SET cursor=max(cursor,?) WHERE session=? AND remote=? AND task=?");
   const sync = chatSync(db);
   const viewer = fileViewer(db, api);
   const memory = sessionMemory(db, (sid) => sessionAgent(sid).id);
@@ -198,7 +202,9 @@ async function main() {
   function cache(session: string, history: Message[]) {
     if (process.env.MULTICA_ACP_CACHE !== "1" || memory.read(session).forgotten)
       return;
-    const put = db.prepare("INSERT OR REPLACE INTO transcript VALUES(?,?,?,?)");
+    const put = db.prepare(`INSERT INTO transcript VALUES(?,?,?,?)
+      ON CONFLICT(session,id) DO UPDATE SET role=excluded.role,content=excluded.content
+      WHERE role IS NOT excluded.role OR content IS NOT excluded.content`);
     db.exec("BEGIN");
     try {
       for (const m of history) put.run(session, m.id, m.role, m.content);
@@ -280,7 +286,8 @@ async function main() {
       ? "[Multica] Previous remote chat was deleted (404). Recent local turns will accompany the next message.\n\n"
       : DELETED_NOTICE;
   }
-  const issues = issueMode(db, api, (sid) => sessionAgent(sid), realtime);
+  const issues = issueMode(db, api, (sid) => sessionAgent(sid), realtime,
+    prefixes, sid => memory.read(sid).enabled);
   function switchSessionAgent(sessionId: string, nextAgent: Agent) {
     if (!loaded.has(sessionId) || active.has(sessionId))
       throw new acp.RequestError(-32000, "Session missing or busy");
@@ -793,8 +800,7 @@ async function main() {
           "SELECT task FROM chat_pending WHERE session=? AND remote=?",
         ).all(sessionId, remote).map(row => String(row.task));
         const clearPending = (chat: string, task: string) => {
-          db.prepare("DELETE FROM chat_pending WHERE session=? AND remote=? AND task=?")
-            .run(sessionId, chat, task);
+          dropPending.run(sessionId, chat, task);
         };
         const resumeCommand = content.trim() === "/mc resume";
         const continuation = /^(?:continue|tiếp tục)[.!]?$/iu.test(content.trim());
@@ -820,18 +826,24 @@ async function main() {
             say,
             show,
           );
-          for (const m of history)
-            if (m.role === "assistant" && m.task_id) clearPending(remote, m.task_id);
+          const pending = new Set(pendingIds());
+          for (const m of history) {
+            if (!pending.size) break;
+            if (m.role === "assistant" && m.task_id && pending.delete(m.task_id))
+              clearPending(remote, m.task_id);
+          }
           return true;
         };
         if (!resumeTask && (resumeCommand || (autoResume && pendingIds().length))) {
           await pull();
           return await done("No active run. Synced available replies.");
         }
-        if (
-          remote && !resumeTask &&
-          (!/^\/mc(?:\s|$)/.test(content) || content.trim() === "/mc status")
-        ) {
+        // Reuse the final snapshot for ordinary follow-ups. A pending run
+        // still needs immediate reconciliation before posting a new message.
+        const ordinary = !/^\/mc(?:\s|$)/.test(content);
+        const deferSync = ordinary && remote && !resumeTask && !pendingIds().length &&
+          (!state.task || sync.initialized(sessionId, remote));
+        if (remote && !resumeTask && ((ordinary && !deferSync) || content.trim() === "/mc status")) {
           try {
             await pull();
           } catch (e) {
@@ -898,6 +910,7 @@ async function main() {
             )
               return await usageError("Use mc: memory [on|off] or mc: forget");
             if (cmd === "forget") {
+              prefixes.clear(sessionId);
               memory.clear(sessionId, true);
               transfer.mode(sessionId, "off");
               return await done(
@@ -905,7 +918,7 @@ async function main() {
               );
             }
             if (arg === "on") memory.enable(sessionId);
-            if (arg === "off") memory.clear(sessionId, false);
+            if (arg === "off") { prefixes.clear(sessionId); memory.clear(sessionId, false); }
             return await done(
               memory.status(sessionId) +
                 (arg === "on"
@@ -1166,7 +1179,11 @@ async function main() {
         const previousSeq = Number(db.prepare(
           "SELECT cursor FROM chat_pending WHERE session=? AND remote=? AND task=?",
         ).get(sessionId, activeRemote, sent.task_id)?.cursor ?? -1);
-        let live = "",
+        const scopeKey = JSON.stringify([activeRemote, sent.task_id]);
+        const prefix = prefixes.take(sessionId, scopeKey, previousSeq);
+        const batch = cursorBatch(seq => saveCursor.run(seq, sessionId, activeRemote, sent.task_id));
+        let completed = false;
+        let live = prefix ?? "",
           pendingWake = false,
           wakeNow: (() => void) | undefined;
 
@@ -1212,8 +1229,10 @@ async function main() {
             for (const start of tools.open.values()) await startTool(start);
           },
           notifyWake,
+          batch.advance,
+          prefix !== undefined,
         );
-        let httpSeq = -1;
+        let httpSeq = prefix === undefined ? -1 : previousSeq;
         const readEvents = async () => {
           const request =
             httpSeq < 0 && previousSeq >= 0
@@ -1279,11 +1298,13 @@ async function main() {
               await waitOrWake(150);
             }
             const pending = await api.pending(activeRemote, signal);
+            let snapshot: Message[] | undefined;
             if (earlier.size && activeRemote === remote) {
               const ready = [...earlier].filter(id => id !== pending.task_id &&
                 !pending.queued_tasks?.some(q => q.task_id === id));
               if (ready.length) {
-                const history = (await api.history(activeRemote, signal)).filter(
+                snapshot = await api.history(activeRemote, signal);
+                const history = snapshot.filter(
                   m => m.role === "assistant" && m.task_id && ready.includes(m.task_id),
                 );
                 await sync.pull(sessionId, activeRemote, history, "", false, say, show);
@@ -1299,6 +1320,7 @@ async function main() {
             ) {
               if (pending.task_id === sent.task_id && pending.status !== "queued") {
                 await readEvents();
+                batch.flush();
               }
               const queue = queueState(pending, sent.task_id);
               if (queue.queued && lastQueueLabel !== queue.label) {
@@ -1311,7 +1333,7 @@ async function main() {
               continue;
             }
             await stream.flush();
-            const history = await api.history(activeRemote, signal);
+            const history = snapshot ?? await api.history(activeRemote, signal);
             cache(sessionId, history);
             const replies = history.filter(
               (m) => m.role === "assistant" && m.task_id === sent.task_id,
@@ -1349,7 +1371,12 @@ async function main() {
             for (const m of history)
               if (m.id === sent.message_id || m.task_id === sent.task_id)
                 sync.mark(sessionId, activeRemote, m);
+            completed = true;
             clearPending(activeRemote, sent.task_id);
+            if (deferSync && activeRemote === remote) {
+              // This turn is already marked. Deliver only unseen web messages and late files.
+              await sync.pull(sessionId, activeRemote, history, "", false, say, show);
+            }
             if (sharedFiles.length && answer.match(/^```(?:diff|patch)/m)) {
               try {
                 const patchSet = previewMany(sharedFiles, answer);
@@ -1371,9 +1398,13 @@ async function main() {
         } finally {
           unwatch();
           // A failed notification must not move the resume cursor past it.
-          await stream.flush().catch(() => {});
-          db.prepare("UPDATE chat_pending SET cursor=max(cursor,?) WHERE session=? AND remote=? AND task=?")
-            .run(stream.cursor, sessionId, activeRemote, sent.task_id);
+          const delivered = await stream.flush().then(() => true, () => false);
+          if (!completed) {
+            batch.flush();
+            if (delivered && !tools.open.size && finalAnswer === undefined &&
+                (prefix !== undefined || httpSeq >= previousSeq) && memory.read(sessionId).enabled)
+              prefixes.save(sessionId, scopeKey, stream.cursor, live);
+          }
           for (const toolCallId of tools.open.keys()) {
             await toolUpdate({
               toolCallId, status: "failed",

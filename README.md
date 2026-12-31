@@ -58,6 +58,10 @@ Messages added in the **same Multica chat** appear as labeled excerpts on the ne
 | `mc: files` | Preview recent attachments and open saved copies |
 | `mc: download ID` | Request approval to download one attachment from this chat (20 MiB maximum) |
 
+In 0.9.0, ordinary follow-ups reuse the final history response to sync unseen messages and late files. Web updates can therefore appear after the agent reply. Use `/mc:sync` to check immediately. A pending turn still triggers a catch-up before sending. The adapter keeps a bounded set of delivery IDs for the current chat and falls back to SQLite on misses.
+
+Chat and issue runs save progress after each batch of 20 delivered events, at poll boundaries and on a graceful Stop. A hard process exit may replay up to 19 events. With memory enabled, interrupted runs without open tools can resume from the saved position using a temporary text prefix in RAM (up to eight sessions, 128 KiB each, ten minutes). A restart, missing prefix or open tool triggers reconstruction from available remote events. The checkpoint adds no text or tool output to SQLite. Issue Mode groups streaming notifications over 250 ms, wakes immediately on completion and polls as a fallback.
+
 New attachments prompt for a local copy and a preview (up to four files per turn, 5 MiB each). Click the filename to open the full file in T3. Images appear inline. Text previews show up to 1,800 characters. Markdown and HTML previews extract text without running scripts. File excerpts become part of T3 history and can be included in subsequent provider handoffs. If a preview is declined or unavailable, use the download command shown next to the filename. The adapter saves a separate copy under `~/.multica-acp/download-*` (or `MULTICA_ACP_HOME`) and never opens it. Use supervised mode for manual approval. Only open files you trust. Downloads remain on disk after `mc: forget`.
 
 ## Switch providers in T3 Code

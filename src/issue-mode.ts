@@ -1,3 +1,4 @@
+import { cursorBatch, PrefixCache } from "./checkpoints.js";
 import { callId, TaskTools } from "./task-events.js";
 import {metrics} from "./markdown.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -475,6 +476,8 @@ export function issueMode(
   api: API,
   agentOrResolver: AgentRef | ((session: string) => AgentRef),
   realtime?: RealtimeClient,
+  prefixes = new PrefixCache(),
+  allowPrefix: (session: string) => boolean = () => true,
 ) {
   const resolveAgent =
     typeof agentOrResolver === "function"
@@ -482,6 +485,9 @@ export function issueMode(
       : () => agentOrResolver;
   db.exec(
     "CREATE TABLE IF NOT EXISTS issue_mode(session TEXT PRIMARY KEY, issue TEXT NOT NULL,label TEXT NOT NULL,request TEXT,digest TEXT,comment TEXT,task TEXT,seq INTEGER NOT NULL DEFAULT -1)",
+  );
+  const saveCursor = db.prepare(
+    "UPDATE issue_mode SET seq=? WHERE session=? AND request=? AND seq<?",
   );
   const read = (session: string) =>
     db.prepare("SELECT * FROM issue_mode WHERE session=?").get(session) as
@@ -632,6 +638,7 @@ export function issueMode(
         );
       }
       if (cmd === "detach") {
+        prefixes.clear(session);
         db.prepare(
           "UPDATE issue_mode SET request=NULL,digest=NULL,comment=NULL,task=NULL,seq=-1 WHERE session=? AND request IS ?",
         ).run(session, b.request);
@@ -724,16 +731,33 @@ export function issueMode(
     let watchedTask = "";
     let unwatch: (() => void) | null = null;
     let wakeResolve: (() => void) | null = null;
+    let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingWake = false;
     const wake = () => {
+      clearTimeout(wakeTimer);
+      wakeTimer = undefined;
       const fn = wakeResolve;
+      pendingWake = !fn;
       wakeResolve = null;
       fn?.();
     };
+    // Coalesce bursts without delaying terminal notifications.
+    const queueWake = () => {
+      if (!pendingWake && !wakeTimer) wakeTimer = setTimeout(wake, 250);
+    };
+    const batch = cursorBatch(seq => saveCursor.run(seq, session, b.request, seq));
     const tools = new TaskTools();
-    let restoring = b.seq >= 0;
-    const emittedTexts: string[] = [];
+    const key = () => JSON.stringify(["issue", b.issue, b.request, b.task]);
+    const prefix = cmd === "cancel" ? undefined : prefixes.take(session, key(), b.seq);
+    let restoring = b.seq >= 0 && prefix === undefined;
+    let streaming = false;
+    const emittedTexts: string[] = prefix === undefined ? [] : [prefix];
 
     const waitNext = async (ms: number) => {
+      if (pendingWake) {
+        pendingWake = false;
+        return;
+      }
       await new Promise<void>((resolve, reject) => {
         if (signal.aborted) return reject(signal.reason);
         let settled = false;
@@ -765,13 +789,11 @@ export function issueMode(
         const update = matched && formatToolResult(taskId, matched);
         if (update) await toolUpdate(update);
       } else if (e.type === "text" && e.content) {
-        emittedTexts.push(e.content);
         await say(e.content);
+        emittedTexts.push(e.content);
       }
       b.seq = e.seq;
-      db.prepare(
-        "UPDATE issue_mode SET seq=? WHERE session=? AND request=?",
-      ).run(e.seq, session, b.request);
+      batch.advance(e.seq);
     };
 
     try {
@@ -788,19 +810,20 @@ export function issueMode(
           if (cmd === "cancel" || poll >= 15)
             return "No matching run yet. /mc resume checks again without reposting.";
         } else {
-          b.task = r.id;
-          db.prepare(
-            "UPDATE issue_mode SET task=? WHERE session=? AND request=?",
-          ).run(r.id, session, b.request);
+          if (b.task !== r.id) {
+            b.task = r.id;
+            db.prepare("UPDATE issue_mode SET task=? WHERE session=? AND request=?")
+              .run(r.id, session, b.request);
+          }
           if (realtime && watchedTask !== r.id && !terminal.has(r.status)) {
             unwatch?.();
             watchedTask = r.id;
             await realtime.ensureConnected(1500);
             unwatch = realtime.watch(r.id, {
               sessionId: session,
-              onText: () => wake(),
-              onEvent: () => wake(),
-              onSignal: () => wake(),
+              onText: () => {},
+              onEvent: queueWake,
+              onSignal: kind => kind === "message" ? queueWake() : wake(),
             });
           }
           if (cmd === "cancel" && !terminal.has(r.status)) {
@@ -826,11 +849,16 @@ export function issueMode(
               await toolCall(formatToolCall(r.id, start));
             restoring = false;
           }
+          streaming = true;
           for (const e of events) {
             signal.throwIfAborted();
+            streaming = false;
             await processEvent(r.id, e);
+            streaming = true;
           }
+          batch.flush();
           if (terminal.has(r.status)) {
+            streaming = false;
             // Close any still-open tool calls cleanly on terminal status.
             for (const callId of tools.open.keys()) {
               await toolUpdate({
@@ -907,10 +935,15 @@ export function issueMode(
             return hasVisibleReply && succeeded ? "" : footer;
           }
         }
-        await waitNext(r && r.status === "running" ? 1000 : 1500);
+        await waitNext(r && realtime?.status() === "connected" ? 5000 :
+          r?.status === "running" ? 1000 : 1500);
       }
     } finally {
       unwatch?.();
+      clearTimeout(wakeTimer);
+      batch.flush();
+      if (streaming && signal.aborted && !tools.open.size && allowPrefix(session))
+        prefixes.save(session, key(), b.seq, emittedTexts.join(""));
     }
   }
   return { read, handle };
