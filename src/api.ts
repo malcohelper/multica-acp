@@ -6,7 +6,10 @@ import { z } from "zod";
 
 export const home =
   process.env.MULTICA_ACP_HOME || join(homedir(), ".multica-acp");
-export function config() {
+export function config(opts?: {
+  workspace?: string;
+  requireWorkspace?: boolean;
+}) {
   const file =
     process.env.MULTICA_ACP_CONFIG ||
     join(homedir(), ".multica", "config.json");
@@ -29,19 +32,28 @@ export function config() {
     (c.server_url && new URL(c.server_url).origin === server.origin)
       ? c.token
       : undefined);
-  const workspace = process.env.MULTICA_WORKSPACE_ID || c.workspace_id;
-  if (!token || !workspace)
+  const workspace =
+    opts?.workspace || process.env.MULTICA_WORKSPACE_ID || c.workspace_id || "";
+  const requireWorkspace = opts?.requireWorkspace ?? true;
+  if (!token || (requireWorkspace && !workspace))
     throw Error(
       "Run multica login and select a workspace, or supply MULTICA_TOKEN and MULTICA_WORKSPACE_ID",
     );
   return { server: server.href.replace(/\/$/, ""), token, workspace };
 }
 const id = z.string().regex(/^[\w-]+$/);
+const workspaceSchema = z.object({
+  id,
+  name: z.string(),
+  slug: z.string().nullish(),
+});
+export type Workspace = z.infer<typeof workspaceSchema>;
 const agent = z.object({
   id,
   name: z.string(),
   runtime_availability: z.string().nullish(),
 });
+export type Agent = z.infer<typeof agent>;
 const message = z.object({
   id,
   attachments: z
@@ -95,7 +107,7 @@ export class API {
       headers: {
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         Authorization: "Bearer " + this.c.token,
-        "X-Workspace-ID": this.c.workspace,
+        ...(this.c.workspace ? { "X-Workspace-ID": this.c.workspace } : {}),
         "Content-Type": "application/json",
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -107,6 +119,9 @@ export class API {
     if (!data.success)
       throw new RequestError(-32000, "Unexpected Multica response format");
     return data.data;
+  }
+  workspaces() {
+    return this.get("workspaces", workspaceSchema.array());
   }
   agents() {
     return this.get("agents", agent.array());

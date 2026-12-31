@@ -220,12 +220,18 @@ function formatToolResult(
   };
 }
 
+type AgentRef = { id: string; name: string };
+
 export function issueMode(
   db: DatabaseSync,
   api: API,
-  agent: { id: string; name: string },
+  agentOrResolver: AgentRef | ((session: string) => AgentRef),
   realtime?: RealtimeClient,
 ) {
+  const resolveAgent =
+    typeof agentOrResolver === "function"
+      ? agentOrResolver
+      : () => agentOrResolver;
   db.exec(
     "CREATE TABLE IF NOT EXISTS issue_mode(session TEXT PRIMARY KEY, issue TEXT NOT NULL,label TEXT NOT NULL,request TEXT,digest TEXT,comment TEXT,task TEXT,seq INTEGER NOT NULL DEFAULT -1)",
   );
@@ -233,7 +239,7 @@ export function issueMode(
     db.prepare("SELECT * FROM issue_mode WHERE session=?").get(session) as
       | Binding
       | undefined;
-  function check(item: Awaited<ReturnType<typeof issue>>) {
+  function check(item: Awaited<ReturnType<typeof issue>>, agent: AgentRef) {
     if (
       ["done", "cancelled", "canceled", "closed"].includes(
         item.status_category || item.status,
@@ -259,6 +265,7 @@ export function issueMode(
     previewImage,
     cachedFile,
   }: Turn) {
+    const agent = resolveAgent(session);
     const b = read(session);
     const command = /^\/mc(?:\s|$)/.test(content.trim());
     const match = content.trim().match(/^\/mc +([a-z]+)(?: +([^\n]+))?$/);
@@ -274,7 +281,7 @@ export function issueMode(
       if (b)
         fail("Already bound. Use /mc status or /mc chat before switching.");
       const item = await issue(api, arg, signal);
-      check(item);
+      check(item, agent);
       const notice =
         item.identifier +
         " · " +
@@ -317,7 +324,7 @@ export function issueMode(
     }
     if (cmd === "steer" && arg) {
       if (!b.task || !b.comment || !b.request) fail("No tracked run to steer");
-      check(await issue(api, b.issue, signal));
+      check(await issue(api, b.issue, signal), agent);
       const target = (await runs()).find(
         (r) =>
           r.id === b.task &&
@@ -399,7 +406,7 @@ export function issueMode(
       if (b.request && (b.comment || b.digest !== digest))
         fail("Pending turn. Use /mc resume before posting again.");
       const item = await issue(api, b.issue, signal);
-      check(item);
+      check(item, agent);
       if (item.id !== b.issue) fail("Issue mismatch");
       if (!b.request) {
         if (
