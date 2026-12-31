@@ -138,7 +138,7 @@ test(
             type: "tool_result",
             call_id: "call-bash-1",
             tool: "Bash",
-            output: "secret output",
+            output: "preflight OK\nsecret output",
             content: "secret output",
           },
           { task_id: "issueTask", seq: 4, type: "text", content: "progress" },
@@ -201,9 +201,11 @@ test(
             },
           ],
         });
-      if (req.url === "/api/tasks/run/messages")
+      if (req.url?.startsWith("/api/tasks/run/messages"))
         return reply([
+          { task_id: "run", seq: 0, type: "tool_use", tool: "Bash", call_id: "remote-1", input: {command:"git status -sb"} },
           { task_id: "run", seq: 1, type: "thinking", content: "hidden" },
+          ...(req.url.includes("since=") ? [{task_id:"run",seq:3,type:"tool_result",call_id:"remote-1",tool:"Bash",output:"Exit code 0\nline one\nline two\npassword=PRIVATE_OUTPUT"}] : []),
           { task_id: "run", seq: 2, type: "text", content: "ans" },
           { task_id: "run", seq: 2, type: "text", content: "ans" },
         ]);
@@ -360,8 +362,14 @@ test(
     const opts = { cwd: home, mcpServers: [] };
     const { sessionId } = (await a.call("session/new", opts)).result;
     const prompt = (text) => ({ sessionId, prompt: [{ type: "text", text }] });
+    const chat = await a.call("session/prompt", prompt("hello"));
+    assert.deepEqual(chat.toolEvents.map(e => e.status), ["in_progress", "completed"]);
+    assert.equal(chat.toolEvents[0].rawInput.command, "git status -sb");
+    assert.equal(chat.toolEvents[1].rawOutput.exitCode, 0);
+    assert.match(chat.toolEvents[1].content[0].content.text, /line one\nline two\n\[redacted\]/);
+    assert.doesNotMatch(JSON.stringify(chat.toolEvents), /PRIVATE_OUTPUT|hidden/);
     assert.deepEqual(
-      (await a.call("session/prompt", prompt("hello"))).updates,
+      chat.updates,
       [
         "ans",
         "wer",
@@ -539,6 +547,7 @@ test(
     assert.equal(issueTurn.toolEvents[1].sessionUpdate, "tool_call_update");
     assert.equal(issueTurn.toolEvents[1].toolCallId, "call-bash-1");
     assert.equal(issueTurn.toolEvents[1].status, "completed");
+    assert.match(issueTurn.toolEvents[1].content[0].content.text, /preflight OK/);
     assert.doesNotMatch(JSON.stringify(issueTurn.toolEvents), /secret output/);
     assert.equal(keys.length, 2);
     assert.ok(keys[0]);
@@ -938,6 +947,18 @@ test(
     assert.doesNotMatch(synced, /local request|delayed answer/);
     assert.equal(posts, 1);
     assert.equal(created, 1);
+    queued = true;
+    checks = 1;
+    finished = false;
+    const interrupted = ask(b, "new request");
+    while (posts < 2) await new Promise(resolve => setTimeout(resolve, 10));
+    b.p.stdin.write(JSON.stringify({jsonrpc:"2.0",method:"session/cancel",params:{sessionId}}) + "\n");
+    assert.equal((await interrupted).result.stopReason, "cancelled");
+    const resumed = await ask(b, "continue");
+    assert.match(resumed.updates.join(""), /delayed answer/);
+    assert.equal(posts, 2);
+    assert.match((await ask(b, "/mc:resume")).updates.join(""), /No active run/);
+    assert.equal(posts, 2);
   },
 );
 

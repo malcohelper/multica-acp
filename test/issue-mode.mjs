@@ -96,3 +96,15 @@ test("Issue Mode preserves stream boundaries and reconciles comments and fallbac
     assert.equal(text, expected);
   }
 });
+
+test("command output preserves long streams, exit status and upstream truncation", async () => {
+  const { formatToolResult } = await import("../dist/issue-mode.js");
+  const event = {task_id:"t", seq:1, call_id:"c", type:"tool_result", tool:"Bash",
+    output:{stdout:"a".repeat(20000), stderr:"warning\n-----BEGIN PRIVATE KEY-----\nHIDDEN\n-----END PRIVATE KEY-----",exit_code:2}, output_truncated:true};
+  const update = formatToolResult("t", event, new Map());
+  assert.equal(update.status, "failed");
+  assert.equal(update.rawOutput.exitCode, 2);
+  assert.equal(update.content[0].content.text, "[stdout]\n" + "a".repeat(20000) + "\n[stderr]\nwarning\n[redacted]\n[Output truncated by Multica]");
+  assert.doesNotMatch(JSON.stringify(update), /HIDDEN/);
+  assert.doesNotMatch(JSON.stringify(formatToolResult("t", {...event,tool:"Read"}, new Map())), /warning/);
+});

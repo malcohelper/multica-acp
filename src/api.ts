@@ -252,6 +252,9 @@ const taskChunk = z.object({
   call_id: z.string().nullish(),
   input: z.unknown().optional(),
   output: z.unknown().optional(),
+  stdout: z.string().nullish(),
+  stderr: z.string().nullish(),
+  exit_code: z.number().int().nullish(),
   output_truncated: z.boolean().nullish(),
   content: z.string().nullish(),
 });
