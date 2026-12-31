@@ -190,6 +190,13 @@ test(
         "ISSUE-KEY",
     );
 
+    const local = (text,approve=false)=>a.call("session/prompt",{sessionId,prompt:[{type:"text",text}]},approve);
+    assert.match((await local("/mc:local")).texts.join(""),/git-status/);
+    assert.ok((await local("/mc:local git-status")).error);
+    const {execFileSync}=await import("node:child_process");
+    execFileSync("git",["init","-q",home]);
+    assert.match((await local("/mc:local git-status",true)).texts.join(""),/Local only.*##/s);
+
     // 2. Colon slash syntax works end-to-end (including trailing whitespace)
     const statusTurn = await a.call("session/prompt", {
       sessionId,

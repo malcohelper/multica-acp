@@ -2,14 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  existsSync,
+  writeFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twelve tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers fourteen tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -52,7 +59,12 @@ test(
             return reply({ message: "HIDDEN" });
           }
           sends++;
-          assert.equal(JSON.parse(body).content, "authorized text");
+          assert.equal(
+            JSON.parse(body).content,
+            sends === 3
+              ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
+              : "authorized text",
+          );
           return reply({ task_id: "t" + sends, message_id: "m" + sends });
         }
         histories++;
@@ -162,6 +174,8 @@ test(
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const clients = [];
+    const approvals = [],
+      prompts = [];
     t.after(async () => {
       for (const c of clients) await c.close();
       server.closeAllConnections();
@@ -172,8 +186,19 @@ test(
       workspace = "sit",
       token = "fake",
       readOnly = false,
+      interactive = false,
     ) {
-      const client = new Client({ name: "mcp-smoke", version: "1.0.0" });
+      const client = new Client(
+        { name: "mcp-smoke", version: "1.0.0" },
+        interactive ? { capabilities: { elicitation: { form: {} } } } : {},
+      );
+      if (interactive)
+        client.setRequestHandler(ElicitRequestSchema, async (req) => {
+          prompts.push(req.params.message);
+          return approvals.shift()
+            ? { action: "accept", content: { approve: true } }
+            : { action: "decline" };
+        });
       clients.push(client);
       await client.connect(
         new StdioClientTransport({
@@ -193,10 +218,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 12);
+    assert.equal(tools.length, 14);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      2,
+      3,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -357,6 +382,49 @@ test(
     await call("download_artifact", { ...task, artifact_id: "f" }, true);
     assert.equal(downloads, 1);
     assert.equal((await call("list_tasks")).tasks.length, 2);
+    await call("local_check", { name: "git-status" }, true);
+    client = await connect();
+    assert.deepEqual((await call("local_checks")).checks, ["git-status"]);
+    assert.match(
+      (await call("local_check", { name: "git-status" }, true)).error,
+      /approval unavailable/,
+    );
+    writeFileSync(
+      join(home, "local-checks.json"),
+      JSON.stringify([
+        {
+          name: "demo",
+          command: process.execPath,
+          args: [join(process.cwd(), "test/fixtures/local-server.mjs")],
+          cwd: home,
+          tool: "status",
+          arguments: { service: "demo" },
+        },
+      ]),
+      { mode: 0o600 },
+    );
+    client = await connect("sit", "fake", false, true);
+    const local = { name: "demo", task_id: "t1" };
+    await call("local_check", { name: "missing" }, true);
+    await call("local_check", { ...local, task_id: "unknown" }, true);
+    assert.equal(prompts.length, 0);
+    approvals.push(false);
+    await call("local_check", local, true);
+    assert.equal(existsSync(join(home, "runs")), false);
+    approvals.push(true, false);
+    await call("local_check", local, true);
+    assert.equal(readFileSync(join(home, "runs"), "utf8"), "x");
+    assert.equal(sends, 2);
+    assert.match(prompts.at(-1), /demo online.*redacted/s);
+    approvals.push(true);
+    assert.equal((await call("local_check", { name: "demo" })).shared, false);
+    assert.equal(sends, 2);
+    approvals.push(true, true);
+    const shared = await call("local_check", local);
+    assert.equal(shared.receipt.task_id, "t3");
+    assert.equal(sends, 3);
+    assert.equal(chats, 1);
+    assert.equal((await call("list_tasks")).tasks[0].parent_task_id, "t1");
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(

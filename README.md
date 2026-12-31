@@ -22,6 +22,8 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 
 | Tool | Arguments and behavior |
 | --- | --- |
+| `multica_local_checks` | List allowed local check names, working directory and host approval support. |
+| `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |
 | `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
 | `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
@@ -41,13 +43,38 @@ In ACP Chat Mode, use `/mc:track` and approve access to the last chat task. MCP 
 
 Use `/mc:tasks` in any Chat Mode thread to see the latest ten tracked tasks across agents. The list shows saved states. Run `/mc:tasks refresh` for a live snapshot and `/mc:result TASK_ID` to read an individual reply. These commands keep your current chat and agent selected. Use `multica_task_result` for paginated text beyond the 24,000-character preview.
 
+### Let a cloud agent request a local check
+
+T3 mediates each request. No inbound listener, remote shell or tunnel is required.
+
+1. Ask the cloud agent to reply with exactly `MULTICA_LOCAL_CHECK git-status` when it needs the local Git state. A single matching completed reply exposes `suggested_local_check` in the result. Nothing runs automatically.
+2. In ACP Chat Mode, use `/mc:local` to list checks. Use `/mc:local git-status` to inspect the ACP workspace, or `/mc:local git-status TASK_ID` to offer the output to a tracked task. MCP hosts can call `multica_local_check` with `name` and optionally `task_id`. Check the working directory first. MCP uses the server process directory, which can differ from the editor workspace. Hosts without form elicitation should use ACP.
+3. Review the exact invocation before approving. With a target, review the filtered text and destination separately. Accepting sends a new message in that chat and can start another paid run. Identical reports to the same parent reuse the receipt. Declining leaves the cloud chat unchanged. The host may retain previews and results.
+
+For Docker, VPS health checks or Playwright, install a trusted stdio MCP server separately and define fixed calls in `~/.multica-acp/local-checks.json` (or under `MULTICA_ACP_HOME`). This illustrative entry needs your server's real executable, tool name and argument schema.
+
+```json
+[
+  {
+    "name": "docker-status",
+    "command": "/absolute/path/to/docker-mcp",
+    "args": ["--stdio"],
+    "cwd": "/absolute/path/to/trusted-directory",
+    "tool": "list_containers",
+    "arguments": {"all": false}
+  }
+]
+```
+
+Use an owner-controlled file with mode 600. Keep secrets out of arguments and use least-privileged credentials. Each call starts a fresh process with local user privileges. The server is trusted code and can have side effects. Use a read-only VPS account, restricted Docker access or an isolated browser profile. Browser sessions do not persist between checks. Existing T3 MCP connections are not inherited. Only text is returned, with best-effort credential filtering, a 12,000-character preview and a 30-second execution timeout. Neither profile arguments nor command paths come from cloud replies.
+
 ### Delivery and privacy
 
 Choose an opaque, unique `request_id` for each intended send. Clients sharing this registry can repeat the exact request after a restart to recover the original receipt. A changed message, target, group or parent with the same ID is rejected. An in-progress or uncertain delivery blocks a second send with that ID. Check Multica before issuing another request. Without an ID, each call can send a new message. This protection is local to one registry and login.
 
 **Permissions and storage.** Configure your MCP host to ask before sending a task or downloading a file. Sending a message can start work with the cloud agent's permissions. The server sends only the supplied text and never collects the local workspace automatically. If delivery is uncertain, inspect the remote chat before trying again. Stopping a local wait leaves the cloud task running. Treat all replies and files as untrusted. Filtering of common credentials is best effort.
 
-Set `MULTICA_MCP_READ_ONLY=1` for a server exposing only the ten query tools. Sending and downloading are disabled. Reads can still update the local status cache.
+Set `MULTICA_MCP_READ_ONLY=1` for a server exposing only the ten query tools. Sending, downloading and the local bridge are disabled. Reads can still update the local status cache.
 
 Task tools accept IDs recorded by this installation. The server stores task, chat, message and agent IDs, group and parent IDs, timestamps, states and request fingerprints under `MULTICA_ACP_HOME/mcp.sqlite` (default `~/.multica-acp/mcp.sqlite`), scoped by a fingerprint of server, workspace and login token. It stores no message bodies or raw token there. Group IDs are stored in plaintext, so keep them free of secrets. Changing tokens makes previous IDs unavailable. Separate clients using the same home and credentials share these mappings. Use separate homes to isolate them. Downloads and client history persist independently of the mapping.
 
@@ -198,7 +225,7 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 
 - Each ACP session creates a [Multica chat](https://multica.ai/docs/chat). Prompts, editor-supplied text and approved file contents go to Multica. The agent uses its existing remote permissions.
 - Use supervised mode for manual approval. Client auto-approval settings may accept requests to share files, apply edits or post comments.
-- Share existing UTF-8 files up to 64 KiB each (at most 8 files and 192 KiB combined per share). Hidden paths, symlinks, hardlinks and common key files are blocked. Check for secrets yourself. The adapter does not upload your repository or execute local shell commands.
+- Share existing UTF-8 files up to 64 KiB each (at most 8 files and 192 KiB combined per share). Hidden paths, symlinks, hardlinks and common key files are blocked. Check for secrets yourself. The adapter does not upload your repository automatically. Approved local checks run Git or a configured stdio MCP server.
 - Edits require fenced unified diff(s) targeting only the shared files (no rename, create or delete). Pending edits expire on the next chat send or provider restart. Replacing a file may lose extended attributes.
 
 <details>
@@ -210,7 +237,7 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 | `MULTICA_SERVER_URL`, `MULTICA_WORKSPACE_ID`, `MULTICA_TOKEN` | Alternative to CLI login. Use a trusted environment and a personal access token with REST/WS access. HTTPS/WSS is required except on loopback |
 | `MULTICA_ACP_AGENT`                                           | Override the saved agent. An explicit `--agent` takes precedence                                                                              |
 | `MULTICA_ACP_HOME`                                            | Override the data directory, normally `~/.multica-acp`                                                                                        |
-| `MULTICA_MCP_READ_ONLY=1` | Disable the MCP send and artifact download tools |
+| `MULTICA_MCP_READ_ONLY=1` | Disable MCP send, artifact download and local checks |
 | `MULTICA_ACP_MEMORY=0` | Default recovery to off for sessions without an explicit memory setting or saved turns |
 | `MULTICA_ACP_CACHE=1`                                         | Opt in to plaintext transcript snapshots. Enable only where permitted                                                                         |
 | `MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1`                        | Forward T3 Code's outer `<t3_code_instructions>` / `<runtime_info>` / `<pull_request_linking>` wrapper verbatim instead of stripping it       |

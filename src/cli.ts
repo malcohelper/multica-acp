@@ -855,10 +855,20 @@ async function main() {
           const line = rawLine.trim();
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
-          if (cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
+          if (cmd === "local" || cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
             const { TaskRegistry, InputError } = await import("./tasks.js");
             const registry = new TaskRegistry(api);
             try {
+              if (cmd === "local") {
+                const { checks, localCheck } = await import("./local.js");
+                if (lines.length || (arg && !/^[a-z][a-z0-9-]{0,63}(?: +[\w-]{1,256})?$/.test(arg)))
+                  return await usageError("Use /mc:local [CHECK [TASK_ID]]");
+                if (!arg) return await done("Local checks · " + checks().join(", "));
+                const [name, task] = arg.split(/ +/);
+                const result = await localCheck(name, cwd, signal, allow, registry, task);
+                return await done((result.receipt ? "Follow-up task `" + result.receipt.task_id + "`" : "Local only") +
+                  "\n\n    " + result.output.replace(/\n/g, "\n    "));
+              }
               if (cmd === "untrack") {
                 if (lines.length || !/^[\w-]{1,256}$/.test(arg))
                   return await usageError("Use /mc:untrack TASK_ID");
