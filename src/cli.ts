@@ -53,7 +53,7 @@ import {
   resolveWorkspaceId,
   sortAgents,
 } from "./models.js";
-const VERSION = "0.8.2";
+const VERSION = "0.8.3";
 function commandHelp(issue: boolean) {
   return [
     issue ? "### Issue Mode commands" : "### Slash commands · Chat Mode", "",
@@ -61,6 +61,17 @@ function commandHelp(issue: boolean) {
       "- `/" + name + (input?.hint ? " " + input.hint : "") + "` — " + description,
     ),
   ].join("\n");
+}
+
+function queueState(p: Awaited<ReturnType<API["pending"]>>, task: string) {
+  const waiting = p.queued_tasks ?? [];
+  const total = waiting.length + Number(Boolean(p.task_id));
+  const index = waiting.findIndex(t => t.task_id === task);
+  const position = p.task_id === task ? 1 : index < 0 ? 0 : index + 1 + Number(Boolean(p.task_id));
+  const queued = position > 0 && (p.task_id !== task || p.status === "queued");
+  const label = !total ? "Idle" : queued ? "Queued · " + position + " of " + total
+    : (p.status ?? "Pending") + " · " + waiting.length + " waiting";
+  return { queued, position, label };
 }
 
 async function main() {
@@ -855,10 +866,14 @@ async function main() {
             const streamMode =
               realtime.status() === "connected" ? "ws" : "poll";
             const availability = (await api.agents()).find(a => a.id === agent.id)?.runtime_availability ?? "unknown";
+            const queue = remote ? await api.pending(remote, signal)
+              .then(p => queueState(p, String(state.task ?? "")).label)
+              .catch(() => { signal.throwIfAborted(); return "Unavailable"; }) : "Idle";
             const icon = availability === "online" ? "🟢" : availability === "offline" ? "🔴" : "⚪";
             return await done(metrics(icon + " " + cell(agent.name) + " · " + cell(availability), [
               ["Workspace", parsed.workspace || api.c.workspace],
               ["Mode", "Chat"],
+              ["Chat queue", queue],
               ["Streaming", streamMode === "ws" ? "WebSocket" : "Polling"],
               ["Memory", memory.status(sessionId).replace(/^memory /, "")],
               ["Handoff", transfer.summary(sessionId)],
@@ -1060,6 +1075,8 @@ async function main() {
             signal,
             attachmentIds,
           );
+          // The server accepted this turn even if T3 stops waiting before a reply.
+          sync.markSent(sessionId, activeRemote, result.message_id, attachmentIds);
           if (historyPrefix) transfer.delivered(sessionId, historyPrefix);
           if (prefix) {
             memory.delivered(sessionId);
@@ -1138,8 +1155,8 @@ async function main() {
         };
 
         try {
-          let idle = 0,
-            reported = false;
+          let idle = 0;
+          let queuedSince: number | undefined;
           for (let i = 0; ; i++) {
             const wsConnected = realtime.status() === "connected";
             const delay = wsConnected ? 10_000 : Math.min(1000 + i * 500, 5000);
@@ -1180,22 +1197,23 @@ async function main() {
                   }
                 }
               }
-              if (!reported && i >= 2 && pending.status === "queued") {
-                reported = true;
-                emitChain = emitChain
-                  .then(() =>
-                    conn.client.notify("session/update", {
-                      sessionId,
-                      update: {
-                        sessionUpdate: "agent_message_chunk",
-                        content: {
-                          type: "text",
-                          text: "[Multica] Queued. Check runtime availability in Multica. Stopping locally will not cancel the remote run.\n\n",
-                        },
-                      },
-                    }),
-                  )
-                  .catch(() => {});
+              const queue = queueState(pending, sent.task_id);
+              if (queue.queued) {
+                if (queuedSince === undefined) {
+                  queuedSince = Date.now();
+                  await think("[Multica] " + queue.label + "\n");
+                }
+                // File-edit turns need the live snapshot to prepare a patch.
+                if (!sharedFiles.length && (queue.position > 1 || Date.now() - queuedSince >= 30_000)) {
+                  await emitChain;
+                  return await done(
+                    "⏳ **" + queue.label + "** · " + cell(agent.name) +
+                    "\n\nMultica has accepted this message. T3 stopped waiting. Do not resend it." +
+                    "\n\nUse `/mc:status` to check the queue and `/mc:sync` to fetch replies.",
+                  );
+                }
+              } else {
+                queuedSince = undefined;
               }
               continue;
             }

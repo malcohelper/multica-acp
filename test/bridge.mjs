@@ -784,7 +784,7 @@ test(
   { timeout: 15000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "multica-lazy-"));
-    let created = 0;
+    let created = 0, queued = false, finished = false, posts = 0;
     const server = createServer(async (req, res) => {
       if (req.url?.startsWith("/ws?")) {
         res.statusCode = 404;
@@ -801,7 +801,18 @@ test(
       const m = req.url?.match(/^\/api\/chat\/sessions\/([\w-]+)\/(.+)$/);
       assert.ok(m, `unexpected URL: ${req.url}`);
       const [, cid, rest] = m;
-      if (rest === "pending-task") return reply({});
+      if (rest === "pending-task") return reply(queued ? {
+        task_id: "first", status: "running", queued_tasks: [{task_id: "second"}],
+      } : {});
+      if (rest === "messages" && req.method === "POST" && queued) {
+        posts++;
+        return reply({task_id:"second", message_id:"mine"});
+      }
+      if (rest === "messages" && req.method === "GET" && finished)
+        return reply([
+          {id:"mine",role:"user",content:"local request",task_id:"second"},
+          {id:"answer",role:"assistant",content:"delayed answer",task_id:"second"},
+        ]);
       if (rest === "messages" && req.method === "POST")
         return reply({ task_id: `t-${cid}`, message_id: `m-${cid}` });
       if (rest === "messages" && req.method === "GET")
@@ -911,6 +922,16 @@ test(
     assert.match((await ask(b, "hello")).updates.join(""), /ok from lazy-1/);
     assert.equal(created, 1);
     assert.match((await ask(b, "again")).updates.join(""), /ok from lazy-1/);
+    queued = true;
+    assert.match((await ask(b, "local request")).updates.join(""), /Queued · 2 of 2/);
+    assert.match((await ask(b, "/mc:status")).updates.join(""), /Queued · 2 of 2/);
+    queued = false;
+    finished = true;
+    const synced = (await ask(b, "/mc:sync")).updates.join("");
+    assert.match(synced, /delayed answer/);
+    assert.doesNotMatch(synced, /local request/);
+    assert.doesNotMatch((await ask(b, "/mc:sync")).updates.join(""), /delayed answer/);
+    assert.equal(posts, 1);
     assert.equal(created, 1);
   },
 );
