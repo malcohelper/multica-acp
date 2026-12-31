@@ -6,7 +6,7 @@
     <title>multica-acp — Your Multica agent, inside T3 Code</title>
     <meta
       name="description"
-      content="Chat with existing Multica agents from T3 Code. Stream replies over WebSocket, pin local context, review multi-file diffs and track issue runs over ACP."
+      content="Delegate work to Multica Cloud from T3 Code. Track tasks, approve local MCP tools and choose which results to share."
     />
     <link rel="canonical" href="https://malcohelper.github.io/multica-acp/" />
     <meta name="theme-color" content="#fcfaf4" />
@@ -18,7 +18,7 @@
     />
     <meta
       property="og:description"
-      content="Chat with existing Multica agents from T3 Code. Stream replies over WebSocket, pin local context, review multi-file diffs and track issue runs over ACP."
+      content="Delegate work to Multica Cloud from T3 Code. Track tasks, approve local MCP tools and choose which results to share."
     />
     <meta
       property="og:image"
@@ -52,13 +52,12 @@
         <div class="intro">
           <a
             class="release"
-            href="https://github.com/malcohelper/multica-acp/releases/tag/v0.7.0"
-            ><span>v0.7.0</span> T3 context handoff ↗</a
+            href="https://github.com/malcohelper/multica-acp/releases/tag/v__ADAPTER_VERSION__"
+            ><span>v__ADAPTER_VERSION__</span> Cloud + local MCP ↗</a
           >
           <h1>Your Multica<br />agent in <em>T3 Code.</em></h1>
           <p>
-            Chat with your existing cloud agent, share local files and review
-            code changes right inside your editor.
+            Delegate work to cloud agents, track tasks and approve local MCP tools without leaving T3 Code.
           </p>
           <div class="actions">
             <a class="btn" href="#setup">Get started <span>→</span></a>
@@ -89,7 +88,7 @@
         <span aria-hidden="true">⟷</span>
         <div>
           <img src="./mark.svg" width="36" height="36" alt="" />
-          <div><strong>multica-acp</strong><span>Local ACP adapter</span></div>
+          <div><strong>multica-acp</strong><span>ACP + MCP</span></div>
         </div>
         <span aria-hidden="true">⟷</span>
         <div>
@@ -101,6 +100,36 @@
         </div>
       </section>
 
+      <section id="cloud-local" class="wrap wide">
+        <div class="section-head">
+          <div class="label"><i></i> NEW IN v__ADAPTER_VERSION__</div>
+          <h2>Cloud tasks, local tools.</h2>
+          <p>Keep your current T3 agent and connect Multica as an MCP server. Or select a cloud agent directly through ACP.</p>
+        </div>
+        <div class="details-list">
+          <article class="detail-card">
+            <div class="detail-meta"><b>01</b><span class="detail-tag">17 MCP TOOLS</span></div>
+            <div class="detail-body">
+              <h3>Pick up where you left off</h3>
+              <p>Delegate work, follow the queue and recover tasks after a restart. Check up to 20 tasks at once, inspect token usage and download artifacts. A unique request ID helps prevent duplicate sends.</p>
+              <div class="shell"><code>multica-acp mcp --workspace sit</code><button>Copy</button></div>
+              <p>Replace <code>sit</code> with your workspace slug. In ACP Chat Mode, use <code>/mc:track</code> to share a task with the same local registry.</p>
+            </div>
+          </article>
+          <article class="detail-card">
+            <div class="detail-meta"><b>02</b><span class="detail-tag">T3 CHAT</span></div>
+            <div class="detail-body">
+              <h3>Decide what runs and what leaves your machine</h3>
+              <p>A cloud agent can request a tool your T3 agent already has, such as a Playwright snapshot. Review the arguments in chat, then review the text before T3 sends it back as a follow-up.</p>
+              <div class="compare-grid">
+                <div class="compare-box"><h4>Allow once</h4><p>Approve just this call. Keep the result local or send the reviewed text to the requesting chat.</p></div>
+                <div class="compare-box is-accent"><h4>Always allow in this thread</h4><p>Remember calls to this tool from the same agent, even with new arguments. Remember sharing separately for the same cloud chat. Revoke either permission in T3.</p></div>
+              </div>
+              <p>Enable <code>MULTICA_APPROVAL=chat</code> for a trusted T3 agent. <a href="https://github.com/malcohelper/multica-acp#approve-in-t3-chat">Read the approval guide ↗</a></p>
+            </div>
+          </article>
+        </div>
+      </section>
       <section id="features">
         <div class="wrap wide">
           <div class="section-head">
@@ -384,7 +413,7 @@
         </div>
 
         <details id="commands" class="cmd-ref">
-          <summary>Command reference · 20 commands</summary>
+          <summary>Command reference · 27 commands</summary>
           <div class="table-wrap">
             <table>
               <thead>
@@ -394,6 +423,13 @@
                 </tr>
               </thead>
               <tbody>
+                <tr><td><code>/mc:tasks refresh</code></td><td>Refresh the ten latest tracked tasks</td></tr>
+                <tr><td><code>/mc:track</code></td><td>Approve sharing the last chat task with MCP</td></tr>
+                <tr><td><code>/mc:untrack TASK_ID</code></td><td>Remove a shared task from this chat’s registry</td></tr>
+                <tr><td><code>/mc:result TASK_ID</code></td><td>Read the tracked reply or queue position</td></tr>
+                <tr><td><code>/mc:expose</code></td><td>List MCP servers supplied by the ACP client</td></tr>
+                <tr><td><code>/mc:local</code></td><td>Discover available local checks</td></tr>
+                <tr><td><code>/mc:bridge TASK_ID</code></td><td>Review a cloud request for a local tool</td></tr>
                 <tr>
                   <td><code>mc: handoff [status]</code></td>
                   <td>Show strategy, pending items and byte counts</td>
@@ -559,8 +595,7 @@
           <details>
             <summary>How does issue tracking work?</summary>
             <p>
-              Use <code>mc: link DEV-42</code> to save a local association. Only
-              <code>mc: post</code> posts a shared issue comment. Check
+              Use <code>mc: link DEV-42</code> to save a local association. Use <code>mc: post</code> for a shared comment or <code>/mc:issue KEY</code> for Issue Mode. Check
               <code>mc: runs</code> for activity and token totals. Private chat
               stays separate.
             </p>
@@ -570,7 +605,7 @@
     </main>
     <footer>
       <a href="https://github.com/malcohelper/multica-acp">GitHub ↗</a>
-      <span>MIT license</span
+      <span>v__ADAPTER_VERSION__ · MIT</span
       ><a href="https://www.npmjs.com/package/multica-acp">npm ↗</a
       ><a href="https://github.com/malcohelper/multica-acp#readme">Docs ↗</a>
     </footer>
