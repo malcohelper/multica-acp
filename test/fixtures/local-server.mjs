@@ -11,4 +11,9 @@ server.registerTool(
     return { content: [{ type: "text", text: "demo online\nTOKEN=HIDDEN" }] };
   },
 );
+server.registerTool(
+  "echo",
+  { inputSchema: { text: z.string() } },
+  ({ text }) => ({ content: [{ type: "text", text }] }),
+);
 await server.connect(new StdioServerTransport());

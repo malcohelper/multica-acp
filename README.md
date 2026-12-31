@@ -43,30 +43,43 @@ In ACP Chat Mode, use `/mc:track` and approve access to the last chat task. MCP 
 
 Use `/mc:tasks` in any Chat Mode thread to see the latest ten tracked tasks across agents. The list shows saved states. Run `/mc:tasks refresh` for a live snapshot and `/mc:result TASK_ID` to read an individual reply. These commands keep your current chat and agent selected. Use `multica_task_result` for paginated text beyond the 24,000-character preview.
 
-### Let a cloud agent request a local check
+### Let Multica Cloud request local MCP tools
 
-T3 mediates each request. No inbound listener, remote shell or tunnel is required.
+T3 relays a request from a completed cloud reply to a local stdio MCP server. The cloud agent picks the tool and arguments. You approve execution and review the exact text before sending it back in a follow-up task. The bridge uses the existing Multica chat connection. It opens no network listener. A new cloud turn receives the result. This is a supervised relay, with no background daemon or direct connection from the cloud runtime.
 
-1. Ask the cloud agent to reply with exactly `MULTICA_LOCAL_CHECK git-status` when it needs the local Git state. A single matching completed reply exposes `suggested_local_check` in the result. Nothing runs automatically.
-2. In ACP Chat Mode, use `/mc:local` to list checks. Use `/mc:local git-status` to inspect the ACP workspace, or `/mc:local git-status TASK_ID` to offer the output to a tracked task. MCP hosts can call `multica_local_check` with `name` and optionally `task_id`. Check the working directory first. MCP uses the server process directory, which can differ from the editor workspace. Hosts without form elicitation should use ACP.
-3. Review the exact invocation before approving. With a target, review the filtered text and destination separately. Accepting sends a new message in that chat and can start another paid run. Identical reports to the same parent reuse the receipt. Declining leaves the cloud chat unchanged. The host may retain previews and results.
+#### Choose which servers to expose
 
-For Docker, VPS health checks or Playwright, install a trusted stdio MCP server separately and define fixed calls in `~/.multica-acp/local-checks.json` (or under `MULTICA_ACP_HOME`). This illustrative entry needs your server's real executable, tool name and argument schema.
+Create `~/.multica-acp/local-checks.json` (or use the directory set by `MULTICA_ACP_HOME`). Copy the launch details for trusted local servers. The example paths are placeholders.
 
 ```json
-[
-  {
-    "name": "docker-status",
-    "command": "/absolute/path/to/docker-mcp",
-    "args": ["--stdio"],
-    "cwd": "/absolute/path/to/trusted-directory",
-    "tool": "list_containers",
-    "arguments": {"all": false}
-  }
-]
+{
+  "mcpServers": {
+    "browser": {
+      "command": "/absolute/path/to/playwright-mcp",
+      "args": ["--headless"],
+      "cwd": "/absolute/path/to/trusted-directory"
+    },
+    "containers": {
+      "command": "/absolute/path/to/docker-mcp",
+      "allowTools": ["list_containers"]
+    }
+  },
+  "expose": ["browser"]
+}
 ```
 
-Use an owner-controlled file with mode 600. Keep secrets out of arguments and use least-privileged credentials. Each call starts a fresh process with local user privileges. The server is trusted code and can have side effects. Use a read-only VPS account, restricted Docker access or an isolated browser profile. Browser sessions do not persist between checks. Existing T3 MCP connections are not inherited. Only text is returned, with best-effort credential filtering, a 12,000-character preview and a 30-second execution timeout. Neither profile arguments nor command paths come from cloud replies.
+Only servers named in `expose` are visible. Add `containers` to expose the second server. Omit `allowTools` to discover all supported tools or use an empty array to expose none. Use lowercase server aliases with letters, digits or hyphens. Use absolute paths. The working directory defaults to the adapter home. The adapter reads changes on each request. Legacy arrays of fixed checks still work.
+
+The bridge starts its own stdio process for each call. Existing T3 sessions, credentials and browser state are not automatically imported. Use a trusted local wrapper when the server needs additional environment configuration. Avoid secrets in command arguments. Protect the file with mode 600. Servers run with your local privileges and can have side effects even during startup. Restrict access to Docker, VPS accounts, browser profiles and sensitive files.
+
+#### Run a cloud-requested tool
+
+1. Use `/mc:local` to list checks. Use `/mc:local browser` to discover tools and input schemas. Add a tracked task ID as in `/mc:local browser TASK_ID` to offer the catalog to that agent. For a direct ACP chat, use `/mc:track` first. To continue a long list, put `{"cursor":"10"}` on the next line using the returned `next_cursor`.
+2. The agent replies with a single request such as `MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}`. It can also request discovery via `MULTICA_LOCAL_CHECK browser` or the built-in Git check via `MULTICA_LOCAL_CHECK git-status`.
+3. Use `/mc:bridge REQUEST_TASK_ID` with the ID of the task containing that reply. Review the local invocation and then the proposed report. Only the originating agent and chat can receive it. The returned follow-up task ID lets you read the answer or handle the next request. The bridge claims a request once execution is approved, even if execution fails or sharing is declined. Ask for a new request if needed.
+4. MCP hosts can use `multica_local_checks`, then `multica_local_check` with `name` and optional `task_id` to discover and offer a catalog. To process a cloud request, call `multica_local_check` with **only** its `task_id`. Hosts without interactive form support should use ACP.
+
+For a manual invocation, use `/mc:local browser` with `{"tool":"browser_snapshot","arguments":{}}` on the next line. The MCP equivalent takes `name`, `tool` and `arguments`. Review the working directory before running Git. ACP uses the editor workspace and MCP uses its process directory. Only text or serialized structured output is returned, with best-effort credential filtering, a 12,000-character preview and a 30-second execution timeout. Host history may retain previews. Sharing can start paid work.
 
 ### Delivery and privacy
 

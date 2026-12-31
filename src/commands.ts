@@ -13,9 +13,14 @@ export const CHAT_COMMANDS: readonly acp.AvailableCommand[] = [
       "Show agent status, stream mode, memory, handoff, context, and linked issue",
   },
   {
+    name: "mc:bridge",
+    description: "Review a tracked cloud task’s local tool request and approve sharing separately",
+    input: { hint: "TASK_ID" },
+  },
+  {
     name: "mc:local",
-    description: "List local checks or run one with approval. Add a tracked task ID to preview sharing.",
-    input: { hint: "CHECK [TASK_ID] (optional)" },
+    description: "Discover local MCP tools or run a check. Put tool and arguments as JSON on the next line.",
+    input: { hint: "SERVER [TASK_ID] (optional)" },
   },
   {
     name: "mc:tasks",

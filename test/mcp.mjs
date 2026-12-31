@@ -61,14 +61,23 @@ test(
           sends++;
           assert.equal(
             JSON.parse(body).content,
-            sends === 3
-              ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
-              : "authorized text",
+            sends === 4
+              ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
+              : sends === 3
+                ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
+                : "authorized text",
           );
           return reply({ task_id: "t" + sends, message_id: "m" + sends });
         }
         histories++;
         return reply([
+          {
+            id: "cloud",
+            task_id: "t3",
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"shared","tool":"echo","arguments":{"text":"from cloud"}}',
+          },
           {
             id: "another",
             task_id: "other",
@@ -425,6 +434,79 @@ test(
     assert.equal(sends, 3);
     assert.equal(chats, 1);
     assert.equal((await call("list_tasks")).tasks[0].parent_task_id, "t1");
+    const endpoint = {
+      command: process.execPath,
+      args: [join(process.cwd(), "test/fixtures/local-server.mjs")],
+      cwd: home,
+    };
+    writeFileSync(
+      join(home, "local-checks.json"),
+      JSON.stringify({
+        mcpServers: {
+          shared: endpoint,
+          private: endpoint,
+          restricted: { ...endpoint, allowTools: ["status"] },
+        },
+        expose: ["shared", "restricted"],
+      }),
+    );
+    assert.deepEqual((await call("local_checks")).dynamic_servers, [
+      "shared",
+      "restricted",
+    ]);
+    const dynamic = {
+      name: "shared",
+      tool: "echo",
+      arguments: { text: "new argument" },
+    };
+    const count = prompts.length;
+    await call("local_check", { ...dynamic, name: "private" }, true);
+    await call("local_check", { ...dynamic, name: "restricted" }, true);
+    assert.equal(prompts.length, count);
+    approvals.push(true, true, true, true, true);
+    const catalog = await call("local_check", { name: "shared" });
+    assert.match(catalog.output, /inputSchema/);
+    assert.match(catalog.output, /echo/);
+    assert.match(catalog.output, /status/);
+    assert.doesNotMatch(
+      (await call("local_check", { name: "restricted" })).output,
+      /echo/,
+    );
+    assert.equal((await call("local_check", dynamic)).output, "new argument");
+    assert.match(prompts.at(-1), /new argument/);
+    await call("local_check", { ...dynamic, tool: "not-advertised" }, true);
+    assert.match(
+      (
+        await call("local_check", {
+          name: "shared",
+          tool: "status",
+          arguments: { service: "demo" },
+        })
+      ).output,
+      /redacted/,
+    );
+    assert.equal(sends, 3);
+    const cloud = { task_id: "t3" };
+    await call("local_check", { task_id: "t1" }, true);
+    assert.equal(
+      (await call("task_result", cloud)).suggested_local_check.tool,
+      "echo",
+    );
+    approvals.push(false);
+    await call("local_check", cloud, true);
+    assert.equal(sends, 3);
+    approvals.push(true, true);
+    const result = await call("local_check", cloud);
+    assert.equal(result.receipt.task_id, "t4");
+    assert.equal(result.output, "from cloud");
+    assert.equal(chats, 1);
+    client = await connect("sit", "fake", false, true);
+    approvals.push(true);
+    assert.match(
+      (await call("local_check", cloud, true)).error,
+      /already started/,
+    );
+    assert.equal(sends, 4);
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
@@ -443,3 +525,18 @@ test(
     );
   },
 );
+
+test("cloud can suggest a dynamic tool but cannot select its executable or destination", async () => {
+  const { suggestedCheck } = await import("../dist/local.js");
+  const request = {
+    name: "shared",
+    tool: "echo",
+    arguments: { text: "hello" },
+  };
+  const suggest = (data) =>
+    suggestedCheck("MULTICA_LOCAL_CHECK " + JSON.stringify(data));
+  assert.deepEqual(suggest(request), request);
+  assert.equal(suggest({ ...request, command: "other" }), undefined);
+  assert.equal(suggest({ ...request, task_id: "other" }), undefined);
+  assert.equal(suggestedCheck("MULTICA_LOCAL_CHECK git-status"), "git-status");
+});

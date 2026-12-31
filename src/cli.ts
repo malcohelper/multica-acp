@@ -855,17 +855,30 @@ async function main() {
           const line = rawLine.trim();
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
-          if (cmd === "local" || cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
+          if (cmd === "bridge" || cmd === "local" || cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
             const { TaskRegistry, InputError } = await import("./tasks.js");
             const registry = new TaskRegistry(api);
             try {
+              if (cmd === "bridge") {
+                if (lines.length || !/^[\w-]{1,256}$/.test(arg))
+                  return await usageError("Use /mc:bridge TASK_ID");
+                const { bridgeTask } = await import("./local.js");
+                const result = await bridgeTask(arg, cwd, signal, allow, registry);
+                return await done("Follow-up task `" + result.receipt?.task_id + "`");
+              }
               if (cmd === "local") {
-                const { checks, localCheck } = await import("./local.js");
-                if (lines.length || (arg && !/^[a-z][a-z0-9-]{0,63}(?: +[\w-]{1,256})?$/.test(arg)))
-                  return await usageError("Use /mc:local [CHECK [TASK_ID]]");
-                if (!arg) return await done("Local checks · " + checks().join(", "));
-                const [name, task] = arg.split(/ +/);
-                const result = await localCheck(name, cwd, signal, allow, registry, task);
+                const { checks, localCheck,toolArgs,toolName } = await import("./local.js");
+                if (!arg && !lines.length) return await done("Local checks · " + checks().join(", "));
+                const [name, task, extra] = arg.split(/ +/);
+                if (extra || !/^[a-z][a-z0-9-]{0,63}$/.test(name) || (task && !/^[\w-]{1,256}$/.test(task)))
+                  return await usageError("Use /mc:local SERVER [TASK_ID] with optional JSON on the next line");
+                let selection = {};
+                if (lines.length) {
+                  try {
+                    selection = z.strictObject({tool:toolName.optional(),arguments:toolArgs.optional(),cursor:z.string().min(1).max(4096).optional()}).parse(JSON.parse(lines.join("\n")));
+                  } catch { return await usageError("Expected JSON with tool and arguments or cursor."); }
+                }
+                const result = await localCheck(name, cwd, signal, allow, registry, task, selection);
                 return await done((result.receipt ? "Follow-up task `" + result.receipt.task_id + "`" : "Local only") +
                   "\n\n    " + result.output.replace(/\n/g, "\n    "));
               }
