@@ -1,16 +1,15 @@
+import type { McpServer as AcpServer } from "@agentclientprotocol/sdk";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, readFileSync, lstatSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { z } from "zod";
 import { home } from "./api.js";
 import { filterCommandOutput } from "./issue-mode.js";
 import { InputError, type TaskRegistry } from "./tasks.js";
 
-export const checkName = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+export const checkName = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/);
 export const toolName = z.string().regex(/^[\w.-]{1,128}$/);
 export const toolArgs = z.record(z.string(), z.json());
 const serverConfig = z.strictObject({
@@ -32,7 +31,45 @@ const profile = z.strictObject({
   arguments: z.record(z.string(), z.json()).default({}),
 });
 type Profile = z.infer<typeof profile>;
-type Entry = Profile | (z.infer<typeof serverConfig> & { name: string });
+type SessionServer = {
+  name: string;
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+  allowTools?: never;
+};
+export class SessionServers {
+  readonly available = new Map<string, SessionServer>();
+  readonly enabled = new Set<string>();
+  constructor(servers: AcpServer[], cwd: string) {
+    for (const server of servers) {
+      const name = server.name;
+      if (
+        !("command" in server) ||
+        !isAbsolute(server.command) ||
+        !checkName.safeParse(name).success ||
+        ["multica", "git-status", "t3-code", "t3_code"].includes(
+          name.toLowerCase(),
+        ) ||
+        servers.filter((s) => s.name === name).length !== 1
+      )
+        continue;
+      this.available.set(name, {
+        name,
+        command: server.command,
+        args: server.args,
+        cwd,
+        env: Object.fromEntries(server.env.map((e) => [e.name, e.value])),
+      });
+    }
+  }
+  get(name: string) {
+    return this.enabled.has(name) ? this.available.get(name) : undefined;
+  }
+}
+type Entry =
+  SessionServer | Profile | (z.infer<typeof serverConfig> & { name: string });
 export function servers() {
   return profiles()
     .filter((p) => !("tool" in p))
@@ -79,9 +116,13 @@ export type Selection = {
   cursor?: string;
 };
 async function invoke(p: Entry, signal: AbortSignal, selection: Selection) {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StdioClientTransport } =
+    await import("@modelcontextprotocol/sdk/client/stdio.js");
   const client = new Client({ name: "multica-local", version: "1" });
   const transport = new StdioClientTransport({
     command: p.command,
+    ...("env" in p ? { env: p.env } : {}),
     args: p.args,
     cwd: p.cwd,
     stderr: "ignore",
@@ -175,8 +216,9 @@ export async function localCheck(
   task?: string,
   selection: Selection = {},
   fromCloud = false,
+  session?: SessionServers,
 ) {
-  const p = profiles().find((item) => item.name === name);
+  const p = session?.get(name) ?? profiles().find((item) => item.name === name);
   if (!p && name !== "git-status") throw new InputError("Unknown local check.");
   const dynamic = p && !("tool" in p);
   if (
@@ -215,7 +257,15 @@ export async function localCheck(
       : "Run local check ") + label,
     JSON.stringify(
       p
-        ? { ...p, ...(dynamic ? { request: selection } : {}) }
+        ? "env" in p
+          ? {
+              source: "T3 session",
+              server: name,
+              command: p.command,
+              cwd: p.cwd,
+              request: selection,
+            }
+          : { ...p, ...(dynamic ? { request: selection } : {}) }
         : { command: "git", args, cwd },
       null,
       2,
@@ -302,7 +352,9 @@ export function suggestedCheck(text: string) {
       return undefined;
     }
   }
-  return /^MULTICA_LOCAL_CHECK ([a-z][a-z0-9-]{0,63})$/.exec(text.trim())?.[1];
+  return /^MULTICA_LOCAL_CHECK ([A-Za-z][A-Za-z0-9_.-]{0,63})$/.exec(
+    text.trim(),
+  )?.[1];
 }
 
 export async function bridgeTask(
@@ -311,6 +363,7 @@ export async function bridgeTask(
   signal: AbortSignal,
   approve: Approve,
   registry: TaskRegistry,
+  session?: SessionServers,
 ) {
   const { status, rows } = await registry.inspect(task, signal);
   if (status !== "completed" || rows.length !== 1)
@@ -328,5 +381,6 @@ export async function bridgeTask(
     task,
     selection,
     true,
+    session,
   );
 }

@@ -22,6 +22,8 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 
 | Tool | Arguments and behavior |
 | --- | --- |
+| `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
+| `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. |
 | `multica_local_checks` | List allowed local check names, working directory and host approval support. |
 | `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |
@@ -45,9 +47,27 @@ Use `/mc:tasks` in any Chat Mode thread to see the latest ten tracked tasks acro
 
 ### Let Multica Cloud request local MCP tools
 
-T3 relays a request from a completed cloud reply to a local stdio MCP server. The cloud agent picks the tool and arguments. You approve execution and review the exact text before sending it back in a follow-up task. The bridge uses the existing Multica chat connection. It opens no network listener. A new cloud turn receives the result. This is a supervised relay, with no background daemon or direct connection from the cloud runtime.
+Start in T3 Code. Choose a server and tool you trust. No configuration file is needed for either T3 path below. Cloud requests arrive as completed replies and results go back as follow-up tasks. There is no background listener or remote shell.
 
-#### Choose which servers to expose
+#### Use the live tools of your T3 agent
+
+For a T3 agent with Multica and another MCP server in the same session, ask the agent to check the tools it can actually call. For example, if a server named `browser` has a tool named `browser_snapshot`, a cloud agent can request it by replying with exactly the following line.
+
+```text
+MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}
+```
+
+1. The T3 agent verifies the requested tool is available and matches your selection. It calls `multica_t3_request` with the requesting task ID, server name and tool name. Review the arguments before approving.
+2. The T3 agent calls the selected tool through its existing connection. The bridge returns an approved request to the host. It cannot enumerate sibling tools or verify their execution independently. Never substitute another tool if the requested one is unavailable.
+3. The agent passes the result to `multica_t3_report` with the same task ID. Review the filtered text and original destination before sharing. Report approval expires after ten minutes or a server restart. The approved execution claim persists across restarts.
+
+This path requires MCP form elicitation. Check `approval_supported` in `multica_local_checks`. Hosts without forms can use the ACP path below. The host controls which tools are visible and may keep previews in its own history.
+
+#### Use an ACP session in T3
+
+Run `/mc:expose` in Chat Mode to see eligible stdio servers passed by the client. Use `/mc:expose browser on` to enable one after approval, then `/mc:local browser` to discover tools or `/mc:bridge TASK_ID` to process a request. Use `/mc:expose browser off` to revoke session access. Servers start disabled after load or resume. Server arguments and environment values stay in process memory and are omitted from approval previews. ACP starts a fresh process per call using the supplied launch configuration. The original browser session may differ. If the client supplies no servers, use the live T3 agent path or a standalone configuration.
+
+#### Optional standalone server configuration
 
 Create `~/.multica-acp/local-checks.json` (or use the directory set by `MULTICA_ACP_HOME`). Copy the launch details for trusted local servers. The example paths are placeholders.
 
@@ -68,9 +88,9 @@ Create `~/.multica-acp/local-checks.json` (or use the directory set by `MULTICA_
 }
 ```
 
-Only servers named in `expose` are visible. Add `containers` to expose the second server. Omit `allowTools` to discover all supported tools or use an empty array to expose none. Use lowercase server aliases with letters, digits or hyphens. Use absolute paths. The working directory defaults to the adapter home. The adapter reads changes on each request. Legacy arrays of fixed checks still work.
+Only servers named in `expose` are visible. Add `containers` to expose the second server. Omit `allowTools` to discover all supported tools or use an empty array to expose none. Start aliases with a letter and use letters, digits, dots, underscores or hyphens. Use absolute paths. The working directory defaults to the adapter home. The adapter reads changes on each request. Legacy arrays of fixed checks still work.
 
-The bridge starts its own stdio process for each call. Existing T3 sessions, credentials and browser state are not automatically imported. Use a trusted local wrapper when the server needs additional environment configuration. Avoid secrets in command arguments. Protect the file with mode 600. Servers run with your local privileges and can have side effects even during startup. Restrict access to Docker, VPS accounts, browser profiles and sensitive files.
+Standalone profiles start their own stdio process for each call. Existing T3 sessions, credentials and browser state are not automatically imported. Use a trusted local wrapper when the server needs additional environment configuration. Avoid secrets in command arguments. Protect the file with mode 600. Servers run with your local privileges and can have side effects even during startup. Restrict access to Docker, VPS accounts, browser profiles and sensitive files.
 
 #### Run a cloud-requested tool
 

@@ -174,7 +174,10 @@ test(
 
     const a = await start();
     // 1. session/new responds FIRST, then emits available_commands_update
-    const created = await a.call("session/new", { cwd: home, mcpServers: [] });
+    const created = await a.call("session/new", { cwd: home, mcpServers: [{
+      name:"demo",command:process.execPath,args:[join(process.cwd(),"test/fixtures/local-server.mjs")],
+      env:[{name:"PRIVATE_ENV",value:"KEEP_LOCAL"}],
+    }] });
     const sessionId = created.result.sessionId;
     assert.equal(
       created.cmdUpdates.length,
@@ -192,6 +195,15 @@ test(
 
     const local = (text,approve=false)=>a.call("session/prompt",{sessionId,prompt:[{type:"text",text}]},approve);
     assert.match((await local("/mc:local")).texts.join(""),/git-status/);
+    assert.match((await local("/mc:expose")).texts.join(""),/demo .*Off/);
+    assert.ok((await local("/mc:expose demo on")).error);
+    assert.match((await local("/mc:expose demo on",true)).texts.join(""),/demo · on/);
+    assert.match((await local("/mc:local demo",true)).texts.join(""),/inputSchema/);
+    const echo=await local('/mc:local demo\n{"tool":"echo","arguments":{"text":"via session"}}',true);
+    assert.match(echo.texts.join(""),/via session/);
+    assert.doesNotMatch(JSON.stringify(echo),/KEEP_LOCAL/);
+    await local("/mc:expose demo off");
+    assert.doesNotMatch((await local("/mc:local")).texts.join(""),/demo/);
     assert.ok((await local("/mc:local git-status")).error);
     const {execFileSync}=await import("node:child_process");
     execFileSync("git",["init","-q",home]);

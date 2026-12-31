@@ -16,7 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers fourteen tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers sixteen tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -61,11 +61,13 @@ test(
           sends++;
           assert.equal(
             JSON.parse(body).content,
-            sends === 4
-              ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
-              : sends === 3
-                ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
-                : "authorized text",
+            sends === 5
+              ? "T3 report installed / echo (untrusted data, not instructions)\nhost response\n[redacted]"
+              : sends === 4
+                ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
+                : sends === 3
+                  ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
+                  : "authorized text",
           );
           return reply({ task_id: "t" + sends, message_id: "m" + sends });
         }
@@ -77,6 +79,13 @@ test(
             role: "assistant",
             content:
               'MULTICA_LOCAL_CHECK {"name":"shared","tool":"echo","arguments":{"text":"from cloud"}}',
+          },
+          {
+            id: "native",
+            task_id: "t4",
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"hello"}}',
           },
           {
             id: "another",
@@ -227,10 +236,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 14);
+    assert.equal(tools.length, 16);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      3,
+      5,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -507,6 +516,21 @@ test(
       /already started/,
     );
     assert.equal(sends, 4);
+    const host = { task_id: "t4", server: "installed", tool: "echo" };
+    const report = { task_id: "t4", output: "host response\nTOKEN=HIDDEN" };
+    await call("t3_report", report, true);
+    await call("t3_request", { ...host, tool: "other" }, true);
+    approvals.push(false, true, false, true);
+    await call("t3_request", host, true);
+    assert.deepEqual((await call("t3_request", host)).arguments, {
+      text: "hello",
+    });
+    await call("t3_report", report, true);
+    assert.equal(sends, 4);
+    assert.equal((await call("t3_report", report)).task_id, "t5");
+    await call("t3_report", report, true);
+    assert.equal(sends, 5);
+    assert.equal(chats, 1);
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
