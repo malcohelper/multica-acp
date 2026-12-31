@@ -174,6 +174,8 @@ async function main() {
   const transfer = handoffs(db);
   const patches = new Map<string, PatchSet>();
   const loaded = new Map<string, string>();
+  const {SessionServers}=await import("./local.js");
+  const sessionServers=new Map<string,InstanceType<typeof SessionServers>>();
   const sessionAgents = new Map<string, Agent>();
   const warnedVersions = new Map<string, string>();
   const active = new Map<string, AbortController>();
@@ -450,7 +452,7 @@ async function main() {
     })
     .onRequest(
       "session/new",
-      async ({ params: { cwd, configOptions: requested } }) => {
+      async ({ params: { cwd, mcpServers, configOptions: requested } }) => {
         // Create the remote Multica chat lazily on the first real message so
         // client health probes that open and close empty sessions do not pollute
         // the user's Multica chat list.
@@ -471,6 +473,7 @@ async function main() {
         );
         sessionAgents.set(sessionId, activeAgent);
         loaded.set(sessionId, "");
+        sessionServers.set(sessionId,new SessionServers(mcpServers??[],cwd));
         scheduleCommands(sessionId);
         return {
           sessionId,
@@ -480,14 +483,19 @@ async function main() {
     )
     .onRequest(
       "session/load",
-      async ({ params: { sessionId, cwd, configOptions: requested } }) => {
-        return restore(sessionId, cwd, true, requested);
+      async ({ params: { sessionId, cwd, mcpServers, configOptions: requested } }) => {
+        const result=await restore(sessionId, cwd, true, requested);
+        sessionServers.set(sessionId,new SessionServers(mcpServers??[],cwd));
+        return result;
       },
     )
     .onRequest(
       "session/resume",
-      async ({ params: { sessionId, cwd, configOptions: requested } }) =>
-        restore(sessionId, cwd, false, requested),
+      async ({ params: { sessionId, cwd, mcpServers, configOptions: requested } }) => {
+        const result=await restore(sessionId, cwd, false, requested);
+        sessionServers.set(sessionId,new SessionServers(mcpServers??[],cwd));
+        return result;
+      },
     )
     .onRequest(
       "session/set_config_option",
@@ -855,10 +863,49 @@ async function main() {
           const line = rawLine.trim();
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
-          if (cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
+          const host = sessionServers.get(sessionId);
+          if (cmd === "expose" && host) {
+            if (!arg && !lines.length) return await done(host.available.size ?
+              table(["T3 server","Access"], [...host.available.keys()].map(n=>[n,host.enabled.has(n)?"Enabled":"Off"])) :
+              "No eligible stdio servers supplied by this ACP client. In a T3 agent thread use multica_t3_request.");
+            const [name,mode,extra]=arg.split(/ +/);
+            if(lines.length || extra || !host.available.has(name) || !["on","off"].includes(mode))
+              return await usageError("Use /mc:expose SERVER on|off");
+            if(mode==="on"){
+              const {checks}=await import("./local.js");
+              if(checks().includes(name))return await usageError("A local profile already uses this name.");
+              await allow("Enable T3 server "+name+" for this session", "Each tool call and report requires separate approval.");
+              host.enabled.add(name);
+            } else host.enabled.delete(name);
+            return await done(name+" · "+mode);
+          }
+          if (cmd === "bridge" || cmd === "local" || cmd === "track" || cmd === "untrack" || cmd === "tasks" || cmd === "result") {
             const { TaskRegistry, InputError } = await import("./tasks.js");
             const registry = new TaskRegistry(api);
             try {
+              if (cmd === "bridge") {
+                if (lines.length || !/^[\w-]{1,256}$/.test(arg))
+                  return await usageError("Use /mc:bridge TASK_ID");
+                const { bridgeTask } = await import("./local.js");
+                const result = await bridgeTask(arg, cwd, signal, allow, registry,host);
+                return await done("Follow-up task `" + result.receipt?.task_id + "`");
+              }
+              if (cmd === "local") {
+                const { checks, localCheck,toolArgs,toolName } = await import("./local.js");
+                if (!arg && !lines.length) return await done("Local checks · " + [...checks(),...(host?.enabled??[])].join(", "));
+                const [name, task, extra] = arg.split(/ +/);
+                if (extra || !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name) || (task && !/^[\w-]{1,256}$/.test(task)))
+                  return await usageError("Use /mc:local SERVER [TASK_ID] with optional JSON on the next line");
+                let selection = {};
+                if (lines.length) {
+                  try {
+                    selection = z.strictObject({tool:toolName.optional(),arguments:toolArgs.optional(),cursor:z.string().min(1).max(4096).optional()}).parse(JSON.parse(lines.join("\n")));
+                  } catch { return await usageError("Expected JSON with tool and arguments or cursor."); }
+                }
+                const result = await localCheck(name, cwd, signal, allow, registry, task, selection,false,host);
+                return await done((result.receipt ? "Follow-up task `" + result.receipt.task_id + "`" : "Local only") +
+                  "\n\n    " + result.output.replace(/\n/g, "\n    "));
+              }
               if (cmd === "untrack") {
                 if (lines.length || !/^[\w-]{1,256}$/.test(arg))
                   return await usageError("Use /mc:untrack TASK_ID");

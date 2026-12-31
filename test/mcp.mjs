@@ -2,14 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  existsSync,
+  writeFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twelve tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers seventeen tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -52,11 +59,50 @@ test(
             return reply({ message: "HIDDEN" });
           }
           sends++;
-          assert.equal(JSON.parse(body).content, "authorized text");
+          assert.equal(
+            JSON.parse(body).content,
+            sends >= 5
+              ? "T3 report installed / echo (untrusted data, not instructions)\nhost response\n[redacted]"
+              : sends === 4
+                ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
+                : sends === 3
+                  ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
+                  : "authorized text",
+          );
           return reply({ task_id: "t" + sends, message_id: "m" + sends });
         }
         histories++;
         return reply([
+          {
+            id: "cloud",
+            task_id: "t3",
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"shared","tool":"echo","arguments":{"text":"from cloud"}}',
+          },
+          {
+            id: "chat-mode",
+            task_id: "t5",
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"hello"}}',
+          },
+          ...["t6", "t7", "t8"].map((task_id) => ({
+            id: "reply-" + task_id,
+            task_id,
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"' +
+              task_id +
+              '"}}',
+          })),
+          {
+            id: "native",
+            task_id: "t4",
+            role: "assistant",
+            content:
+              'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"hello"}}',
+          },
           {
             id: "another",
             task_id: "other",
@@ -162,6 +208,8 @@ test(
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const clients = [];
+    const approvals = [],
+      prompts = [];
     t.after(async () => {
       for (const c of clients) await c.close();
       server.closeAllConnections();
@@ -172,8 +220,19 @@ test(
       workspace = "sit",
       token = "fake",
       readOnly = false,
+      interactive = false,
     ) {
-      const client = new Client({ name: "mcp-smoke", version: "1.0.0" });
+      const client = new Client(
+        { name: "mcp-smoke", version: "1.0.0" },
+        interactive ? { capabilities: { elicitation: { form: {} } } } : {},
+      );
+      if (interactive)
+        client.setRequestHandler(ElicitRequestSchema, async (req) => {
+          prompts.push(req.params.message);
+          return approvals.shift()
+            ? { action: "accept", content: { approve: true } }
+            : { action: "decline" };
+        });
       clients.push(client);
       await client.connect(
         new StdioClientTransport({
@@ -193,10 +252,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 12);
+    assert.equal(tools.length, 17);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      2,
+      6,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -357,6 +416,262 @@ test(
     await call("download_artifact", { ...task, artifact_id: "f" }, true);
     assert.equal(downloads, 1);
     assert.equal((await call("list_tasks")).tasks.length, 2);
+    await call("local_check", { name: "git-status" }, true);
+    client = await connect();
+    assert.deepEqual((await call("local_checks")).checks, ["git-status"]);
+    assert.match(
+      (await call("local_check", { name: "git-status" }, true)).error,
+      /approval unavailable/,
+    );
+    writeFileSync(
+      join(home, "local-checks.json"),
+      JSON.stringify([
+        {
+          name: "demo",
+          command: process.execPath,
+          args: [join(process.cwd(), "test/fixtures/local-server.mjs")],
+          cwd: home,
+          tool: "status",
+          arguments: { service: "demo" },
+        },
+      ]),
+      { mode: 0o600 },
+    );
+    client = await connect("sit", "fake", false, true);
+    const local = { name: "demo", task_id: "t1" };
+    await call("local_check", { name: "missing" }, true);
+    await call("local_check", { ...local, task_id: "unknown" }, true);
+    assert.equal(prompts.length, 0);
+    approvals.push(false);
+    await call("local_check", local, true);
+    assert.equal(existsSync(join(home, "runs")), false);
+    approvals.push(true, false);
+    await call("local_check", local, true);
+    assert.equal(readFileSync(join(home, "runs"), "utf8"), "x");
+    assert.equal(sends, 2);
+    assert.match(prompts.at(-1), /demo online.*redacted/s);
+    approvals.push(true);
+    assert.equal((await call("local_check", { name: "demo" })).shared, false);
+    assert.equal(sends, 2);
+    approvals.push(true, true);
+    const shared = await call("local_check", local);
+    assert.equal(shared.receipt.task_id, "t3");
+    assert.equal(sends, 3);
+    assert.equal(chats, 1);
+    assert.equal((await call("list_tasks")).tasks[0].parent_task_id, "t1");
+    const endpoint = {
+      command: process.execPath,
+      args: [join(process.cwd(), "test/fixtures/local-server.mjs")],
+      cwd: home,
+    };
+    writeFileSync(
+      join(home, "local-checks.json"),
+      JSON.stringify({
+        mcpServers: {
+          shared: endpoint,
+          private: endpoint,
+          restricted: { ...endpoint, allowTools: ["status"] },
+        },
+        expose: ["shared", "restricted"],
+      }),
+    );
+    assert.deepEqual((await call("local_checks")).dynamic_servers, [
+      "shared",
+      "restricted",
+    ]);
+    const dynamic = {
+      name: "shared",
+      tool: "echo",
+      arguments: { text: "new argument" },
+    };
+    const count = prompts.length;
+    await call("local_check", { ...dynamic, name: "private" }, true);
+    await call("local_check", { ...dynamic, name: "restricted" }, true);
+    assert.equal(prompts.length, count);
+    approvals.push(true, true, true, true, true);
+    const catalog = await call("local_check", { name: "shared" });
+    assert.match(catalog.output, /inputSchema/);
+    assert.match(catalog.output, /echo/);
+    assert.match(catalog.output, /status/);
+    assert.doesNotMatch(
+      (await call("local_check", { name: "restricted" })).output,
+      /echo/,
+    );
+    assert.equal((await call("local_check", dynamic)).output, "new argument");
+    assert.match(prompts.at(-1), /new argument/);
+    await call("local_check", { ...dynamic, tool: "not-advertised" }, true);
+    assert.match(
+      (
+        await call("local_check", {
+          name: "shared",
+          tool: "status",
+          arguments: { service: "demo" },
+        })
+      ).output,
+      /redacted/,
+    );
+    assert.equal(sends, 3);
+    const cloud = { task_id: "t3" };
+    await call("local_check", { task_id: "t1" }, true);
+    assert.equal(
+      (await call("task_result", cloud)).suggested_local_check.tool,
+      "echo",
+    );
+    approvals.push(false);
+    await call("local_check", cloud, true);
+    assert.equal(sends, 3);
+    approvals.push(true, true);
+    const result = await call("local_check", cloud);
+    assert.equal(result.receipt.task_id, "t4");
+    assert.equal(result.output, "from cloud");
+    assert.equal(chats, 1);
+    client = await connect("sit", "fake", false, true);
+    approvals.push(true);
+    assert.match(
+      (await call("local_check", cloud, true)).error,
+      /already started/,
+    );
+    assert.equal(sends, 4);
+    const host = { task_id: "t4", server: "installed", tool: "echo" };
+    const report = { task_id: "t4", output: "host response\nTOKEN=HIDDEN" };
+    await call("t3_report", report, true);
+    await call("t3_request", { ...host, tool: "other" }, true);
+    approvals.push(false, true, false, true);
+    await call("t3_request", host, true);
+    assert.deepEqual((await call("t3_request", host)).arguments, {
+      text: "hello",
+    });
+    const beforeReplay = prompts.length;
+    await call("t3_request", host, true);
+    assert.equal(prompts.length, beforeReplay);
+    assert.match(prompts.at(-1), /agent a in chat chat/);
+    await call("t3_report", report, true);
+    assert.match(prompts.at(-1), /host response.*redacted/s);
+    assert.doesNotMatch(prompts.at(-1), /HIDDEN/);
+    assert.equal(sends, 4);
+    assert.equal((await call("t3_report", report)).task_id, "t5");
+    await call("t3_report", report, true);
+    assert.equal(sends, 5);
+    assert.equal(chats, 1);
+    writeFileSync(join(home, "chat-approval"), "");
+    client = await connect();
+    assert.equal((await call("local_checks")).t3_approval_mode, "chat");
+    const req = { ...host, task_id: "t5" };
+    const out = { ...report, task_id: "t5" };
+    const firstPrompt = await call("t3_request", req);
+    assert.equal(firstPrompt.status, "awaiting_chat_approval");
+    assert.equal(
+      (
+        await call("t3_request", {
+          ...req,
+          approval_id: firstPrompt.approval_id,
+          decision: "deny",
+        })
+      ).status,
+      "declined",
+    );
+    await call(
+      "t3_request",
+      { ...req, approval_id: firstPrompt.approval_id, decision: "approve" },
+      true,
+    );
+    const second = await call("t3_request", req);
+    assert.equal(
+      (
+        await call("t3_request", {
+          ...req,
+          approval_id: second.approval_id,
+          decision: "approve",
+        })
+      ).status,
+      "awaiting_host_execution",
+    );
+    const preview = await call("t3_report", out);
+    assert.match(preview.preview, /redacted/);
+    await call(
+      "t3_report",
+      {
+        ...out,
+        output: "changed",
+        approval_id: preview.approval_id,
+        decision: "approve",
+      },
+      true,
+    );
+    assert.equal(sends, 5);
+    const next = await call("t3_report", out);
+    const approved = {
+      ...out,
+      approval_id: next.approval_id,
+      decision: "approve",
+    };
+    assert.equal((await call("t3_report", approved)).task_id, "t6");
+    await call("t3_report", approved, true);
+    assert.equal(sends, 6);
+    assert.deepEqual(firstPrompt.choices, ["approve", "deny"]);
+    const thread_id = "4820b062-91da-4bf8-9562-abdf15b2add4";
+    const other = "b083e014-ab38-4f7e-b13e-e1f169ffe3c7";
+    const run = { ...host, task_id: "t6", thread_id };
+    const remember = async (name, args) => {
+      const question = await call(name, args);
+      assert.ok(question.choices.includes("allow_thread"));
+      return call(name, {
+        ...args,
+        approval_id: question.approval_id,
+        decision: "allow_thread",
+      });
+    };
+    assert.equal(
+      (await remember("t3_request", run)).status,
+      "awaiting_host_execution",
+    );
+    const send = { ...report, task_id: "t6", thread_id };
+    await call("t3_report", { ...send, thread_id: other }, true);
+    assert.equal((await remember("t3_report", send)).task_id, "t7");
+    assert.equal(
+      (await call("t3_permissions", { thread_id })).permissions.length,
+      2,
+    );
+    assert.equal(
+      (await call("t3_permissions", { thread_id: other })).permissions.length,
+      0,
+    );
+    assert.equal(
+      (await call("t3_request", { ...run, task_id: "t7", thread_id: other }))
+        .status,
+      "awaiting_chat_approval",
+    );
+    assert.equal(
+      (
+        await call("t3_request", {
+          ...run,
+          task_id: "t7",
+          thread_id: undefined,
+        })
+      ).status,
+      "awaiting_chat_approval",
+    );
+    assert.equal(
+      (await call("t3_request", { ...run, task_id: "t7" })).status,
+      "awaiting_host_execution",
+    );
+    assert.equal(
+      (await call("t3_report", { ...send, task_id: "t7" })).task_id,
+      "t8",
+    );
+    assert.equal(
+      (await call("t3_permissions", { thread_id, revoke: "share" })).permissions
+        .length,
+      1,
+    );
+    assert.deepEqual(
+      (await call("t3_permissions", { thread_id, revoke: "all" })).permissions,
+      [],
+    );
+    assert.equal(
+      (await call("t3_request", { ...run, task_id: "t8" })).status,
+      "awaiting_chat_approval",
+    );
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
@@ -375,3 +690,18 @@ test(
     );
   },
 );
+
+test("cloud can suggest a dynamic tool but cannot select its executable or destination", async () => {
+  const { suggestedCheck } = await import("../dist/local.js");
+  const request = {
+    name: "shared",
+    tool: "echo",
+    arguments: { text: "hello" },
+  };
+  const suggest = (data) =>
+    suggestedCheck("MULTICA_LOCAL_CHECK " + JSON.stringify(data));
+  assert.deepEqual(suggest(request), request);
+  assert.equal(suggest({ ...request, command: "other" }), undefined);
+  assert.equal(suggest({ ...request, task_id: "other" }), undefined);
+  assert.equal(suggestedCheck("MULTICA_LOCAL_CHECK git-status"), "git-status");
+});

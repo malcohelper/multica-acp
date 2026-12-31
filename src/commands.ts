@@ -13,6 +13,21 @@ export const CHAT_COMMANDS: readonly acp.AvailableCommand[] = [
       "Show agent status, stream mode, memory, handoff, context, and linked issue",
   },
   {
+    name: "mc:expose",
+    description: "List T3 session MCP servers or enable one for approved calls",
+    input: { hint: "SERVER on | off (optional)" },
+  },
+  {
+    name: "mc:bridge",
+    description: "Review a tracked cloud task’s local tool request and approve sharing separately",
+    input: { hint: "TASK_ID" },
+  },
+  {
+    name: "mc:local",
+    description: "Discover local MCP tools or run a check. Put tool and arguments as JSON on the next line.",
+    input: { hint: "SERVER [TASK_ID] (optional)" },
+  },
+  {
     name: "mc:tasks",
     description: "List up to ten tracked tasks across agents or refresh their status",
     input: { hint: "refresh | active | failed (optional)" },

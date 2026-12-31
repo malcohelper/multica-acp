@@ -54,6 +54,8 @@ export class TaskRegistry {
       CREATE TABLE IF NOT EXISTS task_details(
         scope TEXT,task TEXT,source TEXT DEFAULT 'mcp',group_id TEXT,parent TEXT,
         status TEXT,tracked_at TEXT,checked_at TEXT,PRIMARY KEY(scope,task));
+      CREATE TABLE IF NOT EXISTS local_executions(
+        scope TEXT,task TEXT,PRIMARY KEY(scope,task));
       CREATE TABLE IF NOT EXISTS dispatches(
         scope TEXT,request TEXT,digest TEXT,chat TEXT,task TEXT,message_id TEXT,
         PRIMARY KEY(scope,request));`);
@@ -61,6 +63,28 @@ export class TaskRegistry {
 
   close() {
     this.db.close();
+  }
+
+  assertLocalAvailable(task: string) {
+    if (
+      this.db
+        .prepare("SELECT 1 FROM local_executions WHERE scope=? AND task=?")
+        .get(this.scope, task)
+    )
+      throw new InputError(
+        "Local request already started. Check the previous result before requesting another action.",
+      );
+  }
+
+  claimLocal(task: string) {
+    this.lookup(task);
+    const claim = this.db
+      .prepare("INSERT OR IGNORE INTO local_executions(scope,task) VALUES(?,?)")
+      .run(this.scope, task);
+    if (!claim.changes)
+      throw new InputError(
+        "Local request already started. Check the previous result before requesting another action.",
+      );
   }
 
   lookup(taskId: string) {
