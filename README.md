@@ -43,7 +43,9 @@ Start a thread with your Multica workspace provider, pick any agent from T3's mo
 
 </details>
 
-## Read Multica messages and attachments in T3
+## Send and read Multica messages and attachments in T3
+
+Drag or paste **images** (`PNG`, `JPEG`, `GIF`, `WebP`) and **documents** (`PDF`, `DOCX`, `XLSX`, `MD`, `TXT`, `CSV`, `JSON`, etc.) directly into T3 Code — in either **Chat Mode** or **Issue Mode**. The adapter advertises ACP image support (`promptCapabilities.image`), extracts both ACP binary blocks and T3 local attachment files (deduplicated by SHA-256), asks for approval before uploading, sends them to Multica's `/api/upload-file`, and binds `attachment_ids` to your message or issue comment (up to 8 files, 25 MiB each, 50 MiB per turn). T3 attachment markers must point inside the local T3 attachment directory (default `~/.t3/userdata/attachments`, configurable with `MULTICA_ACP_ATTACHMENT_DIR`). Missing or inaccessible files stop the turn before sending. Run the adapter on the machine that stores the files. Whether an agent can interpret a file depends on its runtime and model.
 
 Messages added in the **same Multica chat** appear as labeled excerpts on the next ordinary T3 prompt or `mc: status`. There is no background push while the provider is idle. These excerpts become part of the editor conversation. New delivery IDs persist across restarts without requiring the transcript cache.
 
