@@ -35,9 +35,10 @@ import { sessionMemory } from "./memory.js";
 import { handoffs, parseHandoff } from "./handoff.js";
 import { cards, chatSync, fileViewer, type Attachment } from "./chat.js";
 import { issueMode } from "./issue-mode.js";
-const VERSION = "0.7.3";
+import { commandsForMode, normalizeCommand } from "./commands.js";
+const VERSION = "0.7.4";
 const HELP_COMMANDS =
-  "/mc issue KEY · /mc resume · /mc steer TEXT · /mc cancel · /mc chat · /mc status · /mc sync [all] · /mc files · /mc download ID · /mc handoff [status|preview|compact|on|off] · /mc memory [on|off] · /mc forget · /mc usage · /mc context [add|rm|clear PATH...] · /mc file [PATH...] (instruction on next line) · /mc review · /mc apply · /mc link KEY · /mc runs · /mc post TASK · /mc unlink";
+  "Slash commands (/mc:<cmd>, /mc <cmd>, or mc: <cmd>):\n/mc:issue KEY · /mc:resume · /mc:steer TEXT · /mc:cancel · /mc:chat · /mc:status · /mc:sync [all] · /mc:files · /mc:download ID · /mc:handoff [status|preview|compact|on|off] · /mc:memory [on|off] · /mc:forget · /mc:usage · /mc:context [add|rm|clear PATH...] · /mc:file [PATH...] (instruction on next line) · /mc:review · /mc:apply · /mc:link KEY · /mc:runs · /mc:post TASK · /mc:unlink";
 
 async function main() {
   const [command = "serve", flag, value] = process.argv.slice(2);
@@ -213,6 +214,21 @@ async function main() {
       : DELETED_NOTICE;
   }
   const issues = issueMode(db, api, agent, realtime);
+  async function advertiseCommands(sessionId: string) {
+    if (!loaded.has(sessionId)) return;
+    await conn.client.notify("session/update", {
+      sessionId,
+      update: {
+        sessionUpdate: "available_commands_update",
+        availableCommands: commandsForMode(Boolean(issues.read(sessionId))),
+      },
+    });
+  }
+  function scheduleCommands(sessionId: string) {
+    setImmediate(() => {
+      void advertiseCommands(sessionId).catch(() => {});
+    });
+  }
   async function restore(sessionId: string, cwd: string, replay: boolean) {
     const row = db
       .prepare(
@@ -227,6 +243,8 @@ async function main() {
     const remote = String(row.remote ?? "");
     if (issues.read(sessionId) || !remote) {
       loaded.set(sessionId, remote);
+      if (replay) await advertiseCommands(sessionId);
+      else scheduleCommands(sessionId);
       return {};
     }
     try {
@@ -248,6 +266,8 @@ async function main() {
           content: deletionNotice(sessionId).trim(),
         });
     }
+    if (replay) await advertiseCommands(sessionId);
+    else scheduleCommands(sessionId);
     return {};
   }
   app
@@ -275,6 +295,7 @@ async function main() {
         "",
       );
       loaded.set(sessionId, "");
+      scheduleCommands(sessionId);
       return { sessionId };
     })
     .onRequest("session/load", async ({ params: { sessionId, cwd } }) => {
@@ -315,7 +336,10 @@ async function main() {
         );
       if (incoming) {
         content = incoming.request;
-        if (!issues.read(sessionId) && !/^(?:mc:|\/mc) +issue\b/.test(content))
+        if (
+          !issues.read(sessionId) &&
+          !/^(?:(?:mc:|\/mc) +|\/mc:)issue(?:\s|$)/.test(content)
+        )
           transfer.stage(sessionId, incoming);
       }
       if (!content.trim()) throw new acp.RequestError(-32000, "Empty prompt");
@@ -359,7 +383,7 @@ async function main() {
         if (
           incoming &&
           !incoming.entries.length &&
-          !/(?:mc:|\/mc) handoff/.test(incoming.request)
+          !/(?:(?:mc:|\/mc) +|\/mc:)handoff(?:\s|$)/.test(incoming.request)
         )
           await emit(sessionId, {
             id: "local",
@@ -423,7 +447,8 @@ async function main() {
           db.prepare("SELECT cwd FROM sessions WHERE id=?").get(sessionId)!.cwd,
         );
         let sharedFiles: Snapshot[] = [];
-        content = unwrapDelegateCommand(content).replace(/^mc:(?=\s|$)/, "/mc");
+        content = normalizeCommand(unwrapDelegateCommand(content));
+        const wasIssueMode = Boolean(issues.read(sessionId));
         const issueReply = await issues.handle({
           download: (file) =>
             viewer.view(sessionId, file, signal, allow, false),
@@ -442,6 +467,9 @@ async function main() {
           toolUpdate,
           allow,
         });
+        if (Boolean(issues.read(sessionId)) !== wasIssueMode) {
+          await advertiseCommands(sessionId).catch(() => {});
+        }
         if (issueReply !== null) {
           if (issueReply) await say(issueReply);
           return { stopReason: "end_turn" as const };
@@ -481,7 +509,7 @@ async function main() {
         };
         if (
           remote &&
-          (!/^\/mc(?:\s|$)/.test(content) || content === "/mc status")
+          (!/^\/mc(?:\s|$)/.test(content) || content.trim() === "/mc status")
         ) {
           try {
             await pull();
@@ -495,7 +523,8 @@ async function main() {
         }
         if (/^\/mc(?:\s|$)/.test(content)) {
           if (!standalone) fail("Use a standalone text command");
-          const [line, ...lines] = content.trim().split("\n");
+          const [rawLine, ...lines] = content.trim().split("\n");
+          const line = rawLine.trim();
           const [, cmd, arg = ""] =
             line.match(/^\/mc(?: +([a-z]+)(?: +(.+))?)?$/) ?? [];
           if (cmd === "sync") {

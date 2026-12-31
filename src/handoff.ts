@@ -85,7 +85,7 @@ export function parseHandoff(input: string) {
     )
       continue;
     const clean = filtered(body);
-    if (clean && !/^(?:mc:|\/mc)(?:\s|$)/.test(clean))
+    if (clean && !/^(?:mc:|\/mc(?::[a-z]+)?)(?:\s|$)/.test(clean))
       entries.push({ role: h[1], text: clean.slice(0, 1500) });
   }
   return {

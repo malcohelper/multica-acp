@@ -345,6 +345,8 @@ export function issueMode(
         " submitted. Use /mc resume to follow the run."
       );
     }
+    if (command && (!cmd || cmd === "help") && !arg)
+      return "Issue Mode commands: /mc:status · /mc:resume · /mc:steer TEXT · /mc:cancel · /mc:history · /mc:runs · /mc:usage · /mc:files · /mc:download ID · /mc:detach · /mc:chat · /mc:unlink";
     if (command && (!cmd || arg))
       fail(
         "Use /mc status, history, runs, usage, resume, cancel, detach or chat",

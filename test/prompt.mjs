@@ -97,6 +97,8 @@ test("T3 delegate routing matches only a leading sender and an actual command", 
   for (const command of [
     "mc: memory on",
     "/mc status",
+    "/mc:status",
+    "/mc:issue ABC-1",
     "mc: file a.ts\nreview",
   ]) {
     assert.equal(unwrapDelegateCommand(header + role + command), command);

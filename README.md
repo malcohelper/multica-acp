@@ -30,7 +30,7 @@ multica-acp setup
 | Command      | `multica-acp` |
 | Argument     | `serve`       |
 
-Start a thread with **Multica** and send `mc: status` to check runtime availability, stream mode (`ws` or `poll`) and pinned context count. Then type a regular message to chat.
+Start a thread with **Multica** and type `/mc` to browse native slash command suggestions (with descriptions and argument hints, such as `/mc:status`, `/mc:issue`, `/mc:handoff`, `/mc:sync`, `/mc:file`), or send `mc: status` to check runtime availability, stream mode (`ws` or `poll`) and pinned context count. The command list updates automatically when switching between Chat Mode and Issue Mode. Then type a regular message to chat.
 
 <details>
 <summary>Multiple agents, desktop PATH and connection checks</summary>

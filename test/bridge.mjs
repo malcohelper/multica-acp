@@ -310,6 +310,7 @@ test(
         const updates = [];
         const thoughts = [];
         const toolEvents = [];
+        const commandUpdates = [];
         for (;;) {
           const msg = JSON.parse((await lines.next()).value);
           if (msg.method === "session/request_permission") {
@@ -327,7 +328,8 @@ test(
             );
             continue;
           }
-          if (msg.id === n) return { ...msg, updates, thoughts, toolEvents };
+          if (msg.id === n)
+            return { ...msg, updates, thoughts, toolEvents, commandUpdates };
           const upd = msg.params.update;
           if (upd.sessionUpdate === "agent_thought_chunk") {
             thoughts.push(upd.content.text);
@@ -336,6 +338,8 @@ test(
             upd.sessionUpdate === "tool_call_update"
           ) {
             toolEvents.push(upd);
+          } else if (upd.sessionUpdate === "available_commands_update") {
+            commandUpdates.push(upd.availableCommands);
           } else {
             updates.push(upd.content.text);
           }
@@ -669,6 +673,8 @@ function testRecovery(enabled) {
           for (;;) {
             const msg = JSON.parse((await lines.next()).value);
             if (msg.id === id) return { ...msg, updates };
+            if (msg.params?.update?.sessionUpdate === "available_commands_update")
+              continue;
             updates.push(msg.params.update.content.text);
           }
         }
@@ -851,6 +857,8 @@ test(
         for (;;) {
           const msg = JSON.parse((await lines.next()).value);
           if (msg.id === id) return { ...msg, updates };
+          if (msg.params?.update?.sessionUpdate === "available_commands_update")
+            continue;
           updates.push(msg.params.update.content.text);
         }
       }
