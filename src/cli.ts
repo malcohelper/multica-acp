@@ -91,7 +91,7 @@ async function main() {
   }
   if (["--help", "-h", "help"].includes(command)) {
     console.log(
-      "multica-acp workspaces | agents [--workspace ID_OR_SLUG] | doctor [--workspace ID_OR_SLUG] | serve [--workspace ID_OR_SLUG]\nUses Multica CLI credentials. One workspace = one ACP provider; every visible agent in that workspace appears as a selectable model. Chat is the default. Use /mc:issue KEY for visible issue comments.",
+      "multica-acp workspaces | agents [--workspace ID_OR_SLUG] | doctor [--workspace ID_OR_SLUG] | serve [--workspace ID_OR_SLUG] | mcp [--workspace ID_OR_SLUG] (stdio)\nUses Multica CLI credentials. One workspace = one ACP provider; every visible agent in that workspace appears as a selectable model. Chat is the default. Use /mc:issue KEY for visible issue comments.",
     );
     return;
   }
@@ -100,6 +100,10 @@ async function main() {
     for (const w of await api.workspaces())
       console.log(w.id, JSON.stringify(w.slug ?? ""), JSON.stringify(w.name));
     return;
+  }
+  if (command === "mcp") {
+    const { serveMcp } = await import("./mcp.js");
+    return serveMcp(parsed.workspace);
   }
   let workspaceId = parsed.workspace;
   if (workspaceId) {

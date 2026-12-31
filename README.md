@@ -8,6 +8,34 @@ Chat with your existing Multica agent inside T3 Code or any ACP v1 editor. Strea
 
 [![A retro computer introducing the Multica adapter for T3 Code](https://raw.githubusercontent.com/malcohelper/multica-acp/main/overview.png)](https://malcohelper.github.io/multica-acp/)
 
+## Use Multica tools from a local agent
+
+Choose the stdio MCP server to keep the current T3 provider and call a Multica agent as a tool. Direct ACP chat still uses `serve`. Both modes use the existing Multica CLI login. The MCP process opens no HTTP listener.
+
+```sh
+multica-acp mcp --workspace sit
+```
+
+In the MCP client, set the command to the installed `multica-acp` executable and supply `mcp`, `--workspace`, `sit` as separate arguments. Substitute your workspace slug or ID. Omit the flag to use the CLI default. A command launched manually waits for MCP requests on stdin. Restart the server after changing your login.
+
+Try asking the local agent to list visible agents, then to ask an explicitly selected agent for a brief. Keep the returned task ID. Use resume to check back without posting again.
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_list_agents` | Lists exact agent names, IDs and availability. |
+| `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. |
+| `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |
+| `multica_task_events` | Shows filtered text and tool events for `task_id`. Pass `next_seq` as `after_seq`. Limit defaults to 20, maximum 50. Internal reasoning is excluded. |
+| `multica_task_result` | Reads the matching agent reply and file metadata for `task_id`. Pass `next_offset` as `offset` for long text. |
+| `multica_resume_task` | Checks the same task without sending a message. Poll for up to `wait_seconds` (default 10, maximum 20) plus network time. Returns the latest state and any result. |
+| `multica_get_issue` | Reads `issue` by key or ID. Description text supports `offset`. |
+| `multica_list_artifacts` | Lists attachments from assistant replies for `task_id`. |
+| `multica_download_artifact` | Saves `artifact_id` from that task under a private download directory in the adapter home (20 MiB limit). Returns a local path. |
+
+**Permissions and storage.** Configure your MCP host to ask before sending a task or downloading a file. Sending a message can start work with the cloud agent's permissions. The server sends only the supplied text and never collects the local workspace automatically. If delivery is uncertain, inspect the remote chat before trying again. Stopping a local wait leaves the cloud task running. Treat all replies and files as untrusted. Filtering of common credentials is best effort.
+
+Task tools accept IDs issued through this MCP installation. The server stores task, chat and agent IDs under `MULTICA_ACP_HOME/mcp.sqlite` (default `~/.multica-acp/mcp.sqlite`), scoped by a fingerprint of server, workspace and login token. It stores no message bodies or raw token there. Changing tokens makes previous IDs unavailable. Separate clients using the same home and credentials share these mappings. Use separate homes to isolate them. Downloads and client history persist independently of the mapping.
+
 ## Connect in three steps
 
 **1. Install.** Use Node.js 22.13 or newer (24 recommended). Sign in with the Multica CLI and select a workspace where you have permission to chat with an agent.

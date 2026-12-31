@@ -133,14 +133,14 @@ export class API {
   workspaces() {
     return this.get("workspaces", workspaceSchema.array());
   }
-  agents() {
-    return this.get("agents", agent.array());
+  agents(signal?: AbortSignal) {
+    return this.get("agents", agent.array(), undefined, signal);
   }
-  create(agent_id: string) {
+  create(agent_id: string, signal?: AbortSignal) {
     return this.get("chat/sessions", z.object({ id }), {
       agent_id,
       title: "ACP chat",
-    });
+    }, signal);
   }
   history(session: string, signal?: AbortSignal) {
     return this.get(

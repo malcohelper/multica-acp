@@ -22,6 +22,7 @@ test("parseCliArgs parses workspace and subcommands and rejects invalid flags", 
     command: "serve",
     workspace: undefined,
   });
+  assert.deepEqual(parseCliArgs(["mcp", "--workspace", "sit"]), {command:"mcp", workspace:"sit"});
   assert.deepEqual(parseCliArgs(["workspaces"]), {
     command: "workspaces",
     workspace: undefined,
