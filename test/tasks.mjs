@@ -243,3 +243,40 @@ test("watch only detects a single successful assistant response without refetchi
   assert.equal(calls, 1);
   assert.deepEqual(found, [["single", "request"]]);
 });
+test("workspace bindings persist, isolate logins and never silently rebind", (t) => {
+  const c = config("worktree");
+  const open = (token = c.token) => {
+    const db = new TaskRegistry({ c: { ...c, token } });
+    t.after(() => db.close());
+    db.track({ task: "t", agent: "a", chat: "c", group_id: null });
+    return db;
+  };
+  const current = { root: "/project/a", branch: "main", commit: "abc" };
+  const db = open();
+  assert.equal(db.workspaceBinding("t", "bind", current).head_changed, false);
+  assert.equal(
+    open("other").workspaceBinding("t", "inspect", current).bound,
+    false,
+  );
+  assert.equal(
+    open().workspaceBinding("t", "bind", { ...current, root: "/other/a" })
+      .same_worktree,
+    false,
+  );
+  assert.deepEqual(
+    db.workspaceBinding("t", "inspect", {
+      ...current,
+      branch: null,
+      commit: "def",
+    }),
+    {
+      bound: true,
+      same_worktree: true,
+      branch_changed: true,
+      head_changed: true,
+    },
+  );
+  db.workspaceBinding("t", "unbind");
+  assert.equal(db.workspaceBinding("t", "inspect", current).bound, false);
+  assert.throws(() => db.workspaceBinding("missing", "bind", current));
+});

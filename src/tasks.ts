@@ -54,6 +54,8 @@ export class TaskRegistry {
       CREATE TABLE IF NOT EXISTS task_details(
         scope TEXT,task TEXT,source TEXT DEFAULT 'mcp',group_id TEXT,parent TEXT,
         status TEXT,tracked_at TEXT,checked_at TEXT,PRIMARY KEY(scope,task));
+      CREATE TABLE IF NOT EXISTS workspace_bindings(
+        scope TEXT,task TEXT,location TEXT,branch TEXT,head TEXT,PRIMARY KEY(scope,task));
       CREATE TABLE IF NOT EXISTS permission_log(
         scope TEXT,thread TEXT,at TEXT,agent TEXT,label TEXT,step TEXT,decision TEXT);
       CREATE INDEX IF NOT EXISTS permission_log_scope ON permission_log(scope,thread);
@@ -66,6 +68,43 @@ export class TaskRegistry {
 
   close() {
     this.db.close();
+  }
+
+  workspaceBinding(
+    task: string,
+    action: "bind" | "inspect" | "unbind",
+    current?: { root: string; branch: string | null; commit: string | null },
+  ) {
+    this.lookup(task);
+    if (action === "unbind") {
+      this.db
+        .prepare("DELETE FROM workspace_bindings WHERE scope=? AND task=?")
+        .run(this.scope, task);
+      return { bound: false };
+    }
+    if (!current) throw new InputError("No accessible Git worktree.");
+    const location = createHmac("sha256", this.scope)
+      .update(current.root)
+      .digest("hex");
+    if (action === "bind") {
+      this.db
+        .prepare("INSERT OR IGNORE INTO workspace_bindings VALUES(?,?,?,?,?)")
+        .run(this.scope, task, location, current.branch, current.commit);
+    }
+    const saved = this.db
+      .prepare(
+        "SELECT location,branch,head FROM workspace_bindings WHERE scope=? AND task=?",
+      )
+      .get(this.scope, task);
+    if (!saved) return { bound: false };
+    if (saved.location !== location)
+      return { bound: true, same_worktree: false };
+    return {
+      bound: true,
+      same_worktree: true,
+      branch_changed: saved.branch !== current.branch,
+      head_changed: saved.head !== current.commit,
+    };
   }
 
   logPermission(

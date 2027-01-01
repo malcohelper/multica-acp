@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { basename } from "node:path";
 import { promisify } from "node:util";
 
-export async function gitContext(cwd: string, signal: AbortSignal) {
+export async function gitWorktree(cwd: string, signal: AbortSignal) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
@@ -29,7 +29,8 @@ export async function gitContext(cwd: string, signal: AbortSignal) {
     const branch = await optional("symbolic-ref", "--quiet", "--short", "HEAD");
     const commit = await optional("rev-parse", "--verify", "--quiet", "HEAD");
     return {
-      git: true,
+      git: true as const,
+      root,
       repository: basename(root),
       branch,
       commit,
@@ -38,8 +39,13 @@ export async function gitContext(cwd: string, signal: AbortSignal) {
   } catch {
     signal.throwIfAborted();
     return {
-      git: false,
+      git: false as const,
       reason: "No accessible Git worktree in MCP working directory",
     };
   }
+}
+
+export async function gitContext(cwd: string, signal: AbortSignal) {
+  const { root, ...context } = await gitWorktree(cwd, signal);
+  return context;
 }

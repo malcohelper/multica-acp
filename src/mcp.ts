@@ -1,5 +1,5 @@
 import { RealtimeClient } from "./realtime.js";
-import { gitContext } from "./git-context.js";
+import { gitContext, gitWorktree } from "./git-context.js";
 import { TaskInbox, TaskWatch } from "./watch.js";
 import { Grants, type Grant } from "./grants.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -626,6 +626,32 @@ export async function serveMcp(workspace?: string) {
     );
   }
   if (!readOnly) {
+    server.registerTool(
+      "multica_task_workspace",
+      {
+        description:
+          "On explicit user request bind a tracked task to the MCP working directory's Git worktree, inspect branch or HEAD drift, or unbind. Binding never overwrites an existing association. Verify the MCP directory first. No file access or sharing permission is granted.",
+        inputSchema: {
+          ...task,
+          action: z.enum(["inspect", "bind", "unbind"]).default("inspect"),
+        },
+        annotations: { ...write, openWorldHint: false },
+      },
+      ({ task_id, action }, { signal }) =>
+        run(async () => {
+          const db = tasks(await client());
+          const current =
+            action === "unbind"
+              ? undefined
+              : await gitWorktree(process.cwd(), signal);
+          signal.throwIfAborted();
+          return db.workspaceBinding(
+            task_id,
+            action,
+            current?.git ? current : undefined,
+          );
+        }),
+    );
     server.registerTool(
       "multica_workspace_context",
       {
