@@ -48,8 +48,8 @@ try {
     }
     const version = "v" + JSON.parse(readFileSync("../package.json", "utf8")).version;
     assert.equal(await page.locator(".release span").innerText(), version);
-    assert.ok((await page.locator(".release").getAttribute("href")).endsWith("/" + version));
-    assert.match(await page.locator("#cloud-local").innerText(), /17 MCP TOOLS/i);
+    assert.ok((await page.locator(".release").getAttribute("href")).endsWith("#new-in-" + version.slice(1).replaceAll(".", "")));
+    assert.match(await page.locator("#cloud-local").innerText(), /20 MCP TOOLS/i);
     await page.locator(".install button").click();
     await page
       .locator(".install button")
