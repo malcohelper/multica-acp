@@ -152,3 +152,54 @@ test("batch bounds concurrency, isolates errors and preserves queue details if h
     name: "AbortError",
   });
 });
+
+test("twenty tasks scan a shared history once and ignore unrelated messages", async (t) => {
+  let reads = 0;
+  const ids = Array.from({ length: 20 }, (_, i) => "task-" + i);
+  const history = Array.from({ length: 2000 }, (_, i) => ({
+    get task_id() {
+      reads++;
+      return ids[i % 20];
+    },
+    role: i % 20 === 0 ? "user" : "assistant",
+    failure_reason: i === 19 ? "failed" : null,
+    content: String(i),
+  }));
+  const registry = new TaskRegistry({
+    c: config("scan"),
+    pending: async () => ({}),
+    history: async () => history,
+  });
+  t.after(() => registry.close());
+  for (const task of ids)
+    registry.track({ task, agent: "a", chat: "shared", group_id: null });
+  const result = await registry.batch(ids, signal);
+  assert.equal(reads, history.length);
+  assert.equal(result[0].status, "awaiting_reply");
+  assert.equal(result[19].status, "failed");
+  assert.ok(result.slice(1, 19).every((row) => row.status === "completed"));
+  assert.deepEqual(
+    (await registry.inspect(ids[1], signal)).rows
+      .slice(0, 2)
+      .map((row) => row.content),
+    ["1", "21"],
+  );
+});
+
+test("a cancelled refresh cannot write a late response to the registry", async (t) => {
+  const ctl = new AbortController();
+  const registry = new TaskRegistry({
+    c: config("cancel-refresh"),
+    pending: async () => ({}),
+    history: async () => {
+      ctl.abort();
+      return [{ role: "assistant", task_id: "t", content: "late" }];
+    },
+  });
+  t.after(() => registry.close());
+  registry.track({ task: "t", agent: "a", chat: "c", group_id: null });
+  await assert.rejects(registry.batch(["t"], ctl.signal), {
+    name: "AbortError",
+  });
+  assert.equal(registry.list(list).tasks[0].checked_at, null);
+});
