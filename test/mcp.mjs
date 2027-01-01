@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-six tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty-seven tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -273,7 +273,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 26);
+    assert.equal(tools.length, 27);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       11,
@@ -412,6 +412,29 @@ test(
       undefined,
     );
     assert.doesNotMatch(JSON.stringify(reportPage), /WRONG|HIDDEN/);
+    const beforeDownloads = downloads;
+    const inventory = await call("group_artifacts", { group_id: "project-1" });
+    assert.equal(histories, readsBefore + 2);
+    assert.equal(downloads, beforeDownloads);
+    const owner = inventory.tasks.find((t) => t.task_id === "t1");
+    assert.equal(owner.agent_id, "a");
+    assert.equal(owner.artifact_count, 1);
+    assert.equal(owner.has_more, false);
+    assert.deepEqual(owner.artifacts, [
+      { artifact_id: "f", filename: "result.txt", size_bytes: 2 },
+    ]);
+    assert.equal(
+      inventory.tasks.find((t) => t.task_id === "t2").artifacts,
+      undefined,
+    );
+    assert.doesNotMatch(
+      JSON.stringify(inventory),
+      /foreign|WRONG|HIDDEN|password|redacted/,
+    );
+    assert.deepEqual(
+      (await call("group_artifacts", { group_id: "missing" })).tasks,
+      [],
+    );
     const page = await call("list_tasks", { group_id: "project-1", limit: 1 });
     assert.equal(page.next_offset, 1);
     assert.equal(page.tasks[0].parent_task_id, "t1");
@@ -463,7 +486,7 @@ test(
     assert.equal(uncertain, 1);
     client = await connect("sit", "fake", true);
     const ro = (await client.listTools()).tools;
-    assert.equal(ro.length, 12);
+    assert.equal(ro.length, 13);
     assert.ok(ro.every((t) => t.annotations.readOnlyHint));
     await call("send_task", request, true);
     await call("download_artifact", { ...task, artifact_id: "f" }, true);

@@ -31,7 +31,7 @@ This preview is pending publication. The npm install instructions below install 
 
 ### MCP features
 
-- **26 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **27 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -78,6 +78,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_task_result` | Reads the matching agent reply and file metadata for `task_id`. Pass `next_offset` as `offset` for long text. |
 | `multica_resume_task` | Checks the same task without sending a message. Poll for up to `wait_seconds` (default 10, maximum 20) plus network time. Returns the latest state and any result. |
 | `multica_get_issue` | Reads `issue` by key or ID. Description text supports `offset`. |
+| `multica_group_artifacts` | Browse five tasks per page by `group_id`. Completed tasks show up to ten filtered filenames, sizes and artifact IDs. If `has_more` is true, use `multica_list_artifacts` for that task. Pass `next_offset` as `offset` for the next page. No files are downloaded. |
 | `multica_list_artifacts` | Lists attachments from assistant replies for `task_id`. |
 | `multica_download_artifact` | Saves `artifact_id` from that task under a private download directory in the adapter home (20 MiB limit). Returns a local path. |
 
