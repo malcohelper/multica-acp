@@ -320,3 +320,34 @@ test("group status isolates pages, agents and unavailable chats", async (t) => {
   assert.deepEqual((await db.groupStatus("empty", 0, signal)).tasks, []);
   assert.equal(reads, 3);
 });
+
+test("dashboard totals span pages and respect filters and login scope", (t) => {
+  const c = config("dashboard");
+  const db = new TaskRegistry({ c });
+  const other = new TaskRegistry({ c: { ...c, token: "other" } });
+  t.after(() => {
+    db.close();
+    other.close();
+  });
+  for (let i = 0; i < 22; i++)
+    db.track({
+      task: "t" + i,
+      agent: "agent-" + i,
+      chat: "shared",
+      group_id: i === 21 ? "other" : "g",
+    });
+  const args = { offset: 0, group_id: "g", source: "acp" };
+  const first = db.dashboard(args);
+  assert.equal(first.agents.length, 20);
+  assert.equal(first.next_offset, 20);
+  assert.equal(first.totals.unchecked, 21);
+  assert.equal(first.totals.active, 21);
+  assert.deepEqual(first.totals.by_status, { unknown: 21 });
+  const last = db.dashboard({ ...args, offset: 20 });
+  assert.equal(last.agents.length, 1);
+  assert.deepEqual(last.totals, first.totals);
+  assert.equal(last.next_offset, null);
+  assert.equal(db.dashboard({ ...args, agent_id: "agent-1" }).totals.total, 1);
+  assert.equal(db.dashboard({ ...args, source: "mcp" }).totals.total, 0);
+  assert.equal(other.dashboard(args).totals.total, 0);
+});

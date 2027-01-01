@@ -1024,6 +1024,21 @@ export async function serveMcp(workspace?: string) {
   }
 
   server.registerTool(
+    "multica_dashboard",
+    {
+      description:
+        "Summarize cached tracked tasks across all matching agents and show 20 agents per page. Render totals and a per-agent status table in T3. Active includes unknown tasks. last_checked_at is the latest check, not a freshness guarantee. Use group or batch status to refresh. No task content.",
+      inputSchema: {
+        ...page,
+        agent_id: id.optional(),
+        group_id: id.optional(),
+        source: z.enum(["acp", "mcp"]).optional(),
+      },
+      annotations: read,
+    },
+    (args) => run(async () => tasks(await client()).dashboard(args)),
+  );
+  server.registerTool(
     "multica_list_tasks",
     {
       description:
