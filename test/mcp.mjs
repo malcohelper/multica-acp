@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-five tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty-six tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -271,7 +271,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 25);
+    assert.equal(tools.length, 26);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       11,
@@ -398,6 +398,18 @@ test(
     assert.equal(histories, 1);
     assert.doesNotMatch(JSON.stringify(batch), /redacted|content|rows/);
     await call("batch_status", { task_ids: Array(21).fill("t1") }, true);
+    const readsBefore = histories;
+    const reportPage = await call("group_results", { group_id: "project-1" });
+    assert.equal(histories, readsBefore + 1);
+    assert.deepEqual(
+      reportPage.tasks.find((t) => t.task_id === "t1").untrusted_result,
+      { text: "done\n[redacted]", truncated: false, artifact_count: 1 },
+    );
+    assert.equal(
+      reportPage.tasks.find((t) => t.task_id === "t2").untrusted_result,
+      undefined,
+    );
+    assert.doesNotMatch(JSON.stringify(reportPage), /WRONG|HIDDEN/);
     const page = await call("list_tasks", { group_id: "project-1", limit: 1 });
     assert.equal(page.next_offset, 1);
     assert.equal(page.tasks[0].parent_task_id, "t1");
@@ -449,7 +461,7 @@ test(
     assert.equal(uncertain, 1);
     client = await connect("sit", "fake", true);
     const ro = (await client.listTools()).tools;
-    assert.equal(ro.length, 11);
+    assert.equal(ro.length, 12);
     assert.ok(ro.every((t) => t.annotations.readOnlyHint));
     await call("send_task", request, true);
     await call("download_artifact", { ...task, artifact_id: "f" }, true);
