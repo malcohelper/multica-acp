@@ -56,3 +56,27 @@ test("watch surfaces only an MCP request flag without arguments", () => {
   assert.equal(events[1].local_request, undefined);
   assert.equal(JSON.stringify(inbox.read(0)).includes("private"), false);
 });
+test("realtime bursts trigger an early refresh and preserve signals during reads", async () => {
+  const done = Promise.withResolvers();
+  let calls = 0;
+  const watch = new TaskWatch(async () => {
+    calls++;
+    if (calls === 1) {
+      watch.notify();
+      watch.notify();
+      return [{ task_id: "a", status: "running" }];
+    }
+    done.resolve();
+    return [{ task_id: "a", status: "completed" }];
+  });
+  const timeout = setTimeout(() => done.reject(Error("missed signal")), 4000);
+  try {
+    watch.replace(["a"]);
+    for (let i = 0; i < 100; i++) watch.notify();
+    await done.promise;
+    assert.equal(calls, 2);
+  } finally {
+    clearTimeout(timeout);
+    watch.replace([]);
+  }
+});

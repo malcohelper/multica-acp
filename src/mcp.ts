@@ -1,3 +1,4 @@
+import { RealtimeClient } from "./realtime.js";
 import { gitContext } from "./git-context.js";
 import { TaskInbox, TaskWatch } from "./watch.js";
 import { Grants, type Grant } from "./grants.js";
@@ -172,6 +173,13 @@ export async function serveMcp(workspace?: string) {
         throw new InputError("Approval declined.");
     };
   }
+  let live: RealtimeClient | undefined;
+  const subscriptions = new Map<string, () => void>();
+  function stopLive() {
+    live?.close();
+    live = undefined;
+    subscriptions.clear();
+  }
   const inbox = new TaskInbox();
   const watch = new TaskWatch(async (ids, signal) => {
     const requests = new Set<string>();
@@ -179,6 +187,13 @@ export async function serveMcp(workspace?: string) {
       if (typeof suggestedCheck(content) === "object") requests.add(task);
     });
     signal.throwIfAborted();
+    for (const row of rows) {
+      if (["completed", "failed", "unknown"].includes(row.status)) {
+        subscriptions.get(row.task_id)?.();
+        subscriptions.delete(row.task_id);
+      }
+    }
+    if (!subscriptions.size) stopLive();
     const changes = inbox.record(
       rows.map((row) =>
         requests.has(row.task_id) ? { ...row, local_request: true } : row,
@@ -211,16 +226,32 @@ export async function serveMcp(workspace?: string) {
       "multica_watch_tasks",
       {
         description:
-          "Replace this MCP session's background watch with up to 20 tracked IDs. Pass [] to stop. Refresh cached status every 15 seconds until completion, failure or disconnect. Read via multica_list_tasks. No cloud messages sent.",
+          "Replace this MCP session's background watch with up to 20 tracked IDs. Pass [] to stop. Refresh on Cloud WebSocket signals with a 15-second polling fallback until completion, failure or disconnect. Read via multica_list_tasks. No cloud messages sent.",
         inputSchema: { task_ids: z.array(id).max(20) },
         annotations: { ...write, idempotentHint: true },
       },
       ({ task_ids }) =>
         run(async () => {
           if (task_ids.length) {
-            const db = tasks(await client());
-            for (const key of task_ids) db.lookup(key);
-          }
+            const api = await client();
+            const db = tasks(api);
+            const refs = [...new Set(task_ids)].map((key) => db.lookup(key));
+            stopLive();
+            const socket = (live = new RealtimeClient(api.c));
+            for (const ref of refs) {
+              subscriptions.set(
+                ref.task,
+                socket.watch(ref.task, {
+                  sessionId: ref.chat,
+                  onText: () => {},
+                  onSignal: () => {
+                    if (live === socket) watch.notify();
+                  },
+                }),
+              );
+            }
+            void socket.ensureConnected().catch(() => false);
+          } else stopLive();
           inbox.record([]);
           return watch.replace(task_ids);
         }),
@@ -950,6 +981,7 @@ export async function serveMcp(workspace?: string) {
         }),
     );
   server.server.onclose = () => {
+    stopLive();
     watch.replace([]);
     registry?.close();
   };
