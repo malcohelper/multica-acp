@@ -1,3 +1,4 @@
+import { TaskWatch } from "./watch.js";
 import { Grants, type Grant } from "./grants.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -169,7 +170,25 @@ export async function serveMcp(workspace?: string) {
         throw new InputError("Approval declined.");
     };
   }
+  const watch = new TaskWatch((ids, signal) => registry!.batch(ids, signal));
   if (!readOnly) {
+    server.registerTool(
+      "multica_watch_tasks",
+      {
+        description:
+          "Replace this MCP session's background watch with up to 20 tracked IDs. Pass [] to stop. Refresh cached status every 15 seconds until completion, failure or disconnect. Read via multica_list_tasks. No cloud messages sent.",
+        inputSchema: { task_ids: z.array(id).max(20) },
+        annotations: { ...write, idempotentHint: true },
+      },
+      ({ task_ids }) =>
+        run(async () => {
+          if (task_ids.length) {
+            const db = tasks(await client());
+            for (const key of task_ids) db.lookup(key);
+          }
+          return watch.replace(task_ids);
+        }),
+    );
     // A sibling MCP connection belongs to the host. Transfer only the approved
     // call, never a launch command, credential or destination supplied by cloud.
     const pending = new Map<
@@ -884,6 +903,9 @@ export async function serveMcp(workspace?: string) {
           return { task_id, artifact_id, path, bytes: data.length };
         }),
     );
-  server.server.onclose = () => registry?.close();
+  server.server.onclose = () => {
+    watch.replace([]);
+    registry?.close();
+  };
   await server.connect(new StdioServerTransport());
 }

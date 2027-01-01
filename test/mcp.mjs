@@ -16,7 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers seventeen tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers eighteen tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -252,10 +252,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 17);
+    assert.equal(tools.length, 18);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      6,
+      7,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -283,6 +283,15 @@ test(
     );
     assert.deepEqual((await call("list_tasks", { agent_id: "b" })).tasks, []);
     assert.equal(sent.task_id, "t1");
+    assert.deepEqual(
+      (await call("watch_tasks", { task_ids: ["t1", "t1"] })).watching,
+      ["t1"],
+    );
+    await call("watch_tasks", { task_ids: ["missing"] }, true);
+    assert.deepEqual(
+      (await call("watch_tasks", { task_ids: [] })).watching,
+      [],
+    );
     const task = { task_id: sent.task_id };
     const status = await call("task_status", task);
     assert.equal(status.position, 2);
