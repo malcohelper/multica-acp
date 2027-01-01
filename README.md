@@ -39,7 +39,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | --- | --- |
 | `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `history_limit` to an integer from 1 to 100 to include recent decisions, newest first. Set `revoke` to `execute`, `share` or `all` to clear them. |
 | `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
-| `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. |
+| `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. Set `watch_follow_up: true` to monitor the new task alongside existing watches. Check `watch_status` for `watching`, `full`, `watch_changed` or `unavailable`. A monitoring failure does not undo delivery. Never resend an accepted report. |
 | `multica_local_checks` | List allowed local check names, working directory and host approval support. |
 | `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |

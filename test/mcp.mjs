@@ -565,7 +565,19 @@ test(
     assert.match(prompts.at(-1), /host response.*redacted/s);
     assert.doesNotMatch(prompts.at(-1), /HIDDEN/);
     assert.equal(sends, 4);
-    assert.equal((await call("t3_report", report)).task_id, "t5");
+    await call("watch_tasks", { task_ids: ["t1"] });
+    const followed = await call("t3_report", {
+      ...report,
+      watch_follow_up: true,
+    });
+    assert.equal(followed.task_id, "t5");
+    assert.equal(followed.watch_status, "watching");
+    const updates = await call("watch_events", { wait_seconds: 4 });
+    assert.deepEqual(
+      updates.events.map((e) => e.task_id),
+      ["t1", "t5"],
+    );
+    await call("watch_tasks", { task_ids: [] });
     await call("t3_report", report, true);
     assert.equal(sends, 5);
     assert.equal(chats, 1);

@@ -180,6 +180,21 @@ export async function serveMcp(workspace?: string) {
     live = undefined;
     subscriptions.clear();
   }
+  function subscribe(api: API, task: string, chat: string) {
+    const socket = (live ??= new RealtimeClient(api.c));
+    subscriptions.set(
+      task,
+      socket.watch(task, {
+        sessionId: chat,
+        onText: () => {},
+        onSignal: () => {
+          if (live === socket) watch.notify();
+        },
+      }),
+    );
+    void socket.ensureConnected().catch(() => false);
+  }
+  let watchGeneration = 0;
   const inbox = new TaskInbox();
   const watch = new TaskWatch(async (ids, signal) => {
     const requests = new Set<string>();
@@ -247,21 +262,9 @@ export async function serveMcp(workspace?: string) {
             const db = tasks(api);
             const refs = [...new Set(task_ids)].map((key) => db.lookup(key));
             stopLive();
-            const socket = (live = new RealtimeClient(api.c));
-            for (const ref of refs) {
-              subscriptions.set(
-                ref.task,
-                socket.watch(ref.task, {
-                  sessionId: ref.chat,
-                  onText: () => {},
-                  onSignal: () => {
-                    if (live === socket) watch.notify();
-                  },
-                }),
-              );
-            }
-            void socket.ensureConnected().catch(() => false);
+            for (const ref of refs) subscribe(api, ref.task, ref.chat);
           } else stopLive();
+          watchGeneration++;
           inbox.record([]);
           return watch.replace(task_ids);
         }),
@@ -531,12 +534,21 @@ export async function serveMcp(workspace?: string) {
           "Preview a T3 tool result and ask permission to send it to the original Multica chat. Only after an approved multica_t3_request in this connection.",
         inputSchema: {
           ...task,
+          watch_follow_up: z
+            .boolean()
+            .default(false)
+            .describe(
+              "After an approved send, add the new task to this session's watch if capacity permits. Never resubmit a sent report to start watching.",
+            ),
           output: z.string().min(1).max(64000),
           ...decisionFields,
         },
         annotations: write,
       },
-      ({ task_id, output, thread_id, approval_id, decision }, { signal }) =>
+      (
+        { task_id, output, watch_follow_up, thread_id, approval_id, decision },
+        { signal },
+      ) =>
         run(() =>
           review(task_id, async () => {
             const ticket = pending.get(task_id);
@@ -544,7 +556,9 @@ export async function serveMcp(workspace?: string) {
               pending.delete(task_id);
               throw new InputError("No active T3 request for this task.");
             }
-            const registry = tasks(await client());
+            const generation = watchGeneration;
+            const api = await client();
+            const registry = tasks(api);
             if (ticket.thread !== thread_id)
               throw new InputError("T3 thread mismatch.");
             const ref = registry.lookup(task_id);
@@ -586,10 +600,27 @@ export async function serveMcp(workspace?: string) {
             signal.throwIfAborted();
             if (ticket.expires <= Date.now() || !pending.delete(task_id))
               throw new InputError("Request expired or already reported.");
-            return registry.send(ref.agent, message, signal, {
+            const sent = await registry.send(ref.agent, message, signal, {
               follow_up_task_id: task_id,
               request_id: "t3-report-" + task_id,
             });
+            if (!watch_follow_up) return sent;
+            const next = String(sent.task_id);
+            if (generation !== watchGeneration || signal.aborted)
+              return { ...sent, watch_status: "watch_changed" };
+            if (subscriptions.has(next))
+              return { ...sent, watch_status: "watching" };
+            if (subscriptions.size >= 20)
+              return { ...sent, watch_status: "full" };
+            // Report delivery is final even if local monitoring cannot start.
+            try {
+              subscribe(api, next, ref.chat);
+              watch.replace([...subscriptions.keys()]);
+              watch.notify();
+              return { ...sent, watch_status: "watching" };
+            } catch {
+              return { ...sent, watch_status: "unavailable" };
+            }
           }),
         ),
     );
@@ -991,6 +1022,7 @@ export async function serveMcp(workspace?: string) {
         }),
     );
   server.server.onclose = () => {
+    watchGeneration++;
     stopLive();
     inbox.wake();
     watch.replace([]);
