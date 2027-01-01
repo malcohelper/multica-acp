@@ -938,6 +938,20 @@ export async function serveMcp(workspace?: string) {
   );
 
   server.registerTool(
+    "multica_group_status",
+    {
+      description:
+        "Refresh the newest 20 locally tracked tasks in a group, including follow-ups. Counts apply to this page only. Pass next_offset as offset until null. Assignments without a confirmed task ID are excluded, so check dispatch results separately for needs_review. No messages sent.",
+      inputSchema: { group_id: id, ...page },
+      annotations: read,
+    },
+    ({ group_id, offset }, { signal }) =>
+      run(async () =>
+        tasks(await client()).groupStatus(group_id, offset, signal),
+      ),
+  );
+
+  server.registerTool(
     "multica_batch_status",
     {
       description:

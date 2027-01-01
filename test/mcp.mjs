@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-four tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty-five tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -271,7 +271,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 24);
+    assert.equal(tools.length, 25);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       11,
@@ -449,7 +449,7 @@ test(
     assert.equal(uncertain, 1);
     client = await connect("sit", "fake", true);
     const ro = (await client.listTools()).tools;
-    assert.equal(ro.length, 10);
+    assert.equal(ro.length, 11);
     assert.ok(ro.every((t) => t.annotations.readOnlyHint));
     await call("send_task", request, true);
     await call("download_artifact", { ...task, artifact_id: "f" }, true);
@@ -814,6 +814,10 @@ test(
     assert.ok(
       (await call("dispatch_group", group)).results.every((r) => r.replayed),
     );
+    const progress = await call("group_status", { group_id: "parallel" });
+    assert.deepEqual(progress.page_counts, { awaiting_reply: 2 });
+    assert.deepEqual(progress.tasks.map((t) => t.agent_id).sort(), ["a", "b"]);
+    assert.equal(progress.next_offset, null);
     const partial = await call("dispatch_group", {
       ...group,
       assignments: [
