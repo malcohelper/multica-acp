@@ -16,7 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers nineteen tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -252,7 +252,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 19);
+    assert.equal(tools.length, 20);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       7,
@@ -281,6 +281,7 @@ test(
       cursor: 0,
       missed: false,
     });
+    assert.equal(typeof (await call("workspace_context")).git, "boolean");
     const sent = await call("send_task", request);
     assert.equal(
       (await call("list_tasks", { status: "active" })).tasks[0].status,
