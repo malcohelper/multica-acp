@@ -1,12 +1,17 @@
-# multica-acp · v0.14.0 preview
+# multica-acp · v0.15.0 preview
 
 [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
 
 Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
 
-### New in 0.14.0
+### New in 0.15.0
 
 This preview is pending publication. The npm install instructions below install the latest published release.
+
+- **Share a brief once.** Add up to 4,000 characters of `shared_context` to a group dispatch. Check the recipients and the complete messages before approving. The preview must fit within 24,000 characters across all recipients.
+- **Find files across agents.** Ask T3 to run `multica_group_artifacts` with the group ID. Browse completed tasks and choose a file by task ID and artifact ID. Downloading is a separate action.
+
+### New in 0.14.0
 
 1. **Dispatch work.** Give T3 two or three approved assignments for different agents. Use `multica_dispatch_group` with a shared group ID and a unique request ID per assignment. Each agent receives a separate chat. Check any `needs_review` result before retrying.
 2. **Track progress.** Ask T3 to run `multica_group_status` with the group ID. Each page covers up to 20 tracked tasks. Assignments without a confirmed task ID appear only in the dispatch response.
