@@ -1,3 +1,4 @@
+import { totals, usagePage } from "./analytics.js";
 import {
   snapshot,
   snapshots,
@@ -1143,6 +1144,33 @@ export async function serveMcp(workspace?: string) {
   );
 
   server.registerTool(
+    "multica_usage_dashboard",
+    {
+      description:
+        "Read token usage for 20 tracked tasks per page, newest first. Show page totals by agent and model. Cache reads and writes are separate. Report missing data: unreported means no usage rows, unavailable means lookup failed. Never infer costs or whole-workspace totals from a page.",
+      inputSchema: {
+        ...page,
+        agent_id: id.optional(),
+        group_id: id.optional(),
+        source: z.enum(["mcp", "acp"]).optional(),
+      },
+      annotations: read,
+    },
+    (args, { signal }) =>
+      run(async () => {
+        const api = await client();
+        const { tasks: tracked, next_offset } = tasks(api).list({
+          ...args,
+          limit: 20,
+        });
+        return {
+          offset: args.offset,
+          next_offset,
+          ...(await usagePage(api, tracked, signal)),
+        };
+      }),
+  );
+  server.registerTool(
     "multica_task_usage",
     {
       description:
@@ -1155,19 +1183,7 @@ export async function serveMcp(workspace?: string) {
         const api = await client();
         tasks(api).lookup(task_id);
         const usage = await taskUsage(api, task_id, signal);
-        const totals = {
-          input_tokens: 0,
-          output_tokens: 0,
-          cache_read_tokens: 0,
-          cache_write_tokens: 0,
-        };
-        for (const row of usage) {
-          totals.input_tokens += row.input_tokens;
-          totals.output_tokens += row.output_tokens;
-          totals.cache_read_tokens += row.cache_read_tokens;
-          totals.cache_write_tokens += row.cache_write_tokens;
-        }
-        return { task_id, usage, totals: usage.length ? totals : null };
+        return { task_id, usage, totals: totals(usage) };
       }),
   );
 

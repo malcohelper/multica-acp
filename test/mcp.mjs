@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-eight tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty-nine tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -273,7 +273,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 28);
+    assert.equal(tools.length, 29);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       11,
@@ -450,6 +450,19 @@ test(
       0,
     );
     assert.equal((await call("task_usage", { task_id: "t2" })).totals, null);
+    const usagePage = await call("usage_dashboard", { group_id: "project-1" });
+    assert.deepEqual(
+      usagePage.tasks.map((t) => t.status),
+      ["unreported", "reported"],
+    );
+    assert.deepEqual(usagePage.page_totals, {
+      input_tokens: 7,
+      output_tokens: 6,
+      cache_read_tokens: 150,
+      cache_write_tokens: 21,
+    });
+    assert.equal(usagePage.by_model.length, 2);
+    assert.equal(usagePage.by_agent[0].agent_id, "a");
     assert.equal(
       (await call("task_result", { task_id: "t2" })).status,
       "failed",
@@ -486,7 +499,7 @@ test(
     assert.equal(uncertain, 1);
     client = await connect("sit", "fake", true);
     const ro = (await client.listTools()).tools;
-    assert.equal(ro.length, 14);
+    assert.equal(ro.length, 15);
     assert.ok(ro.every((t) => t.annotations.readOnlyHint));
     await call("send_task", request, true);
     await call("download_artifact", { ...task, artifact_id: "f" }, true);
