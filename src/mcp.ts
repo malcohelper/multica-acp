@@ -999,6 +999,73 @@ export async function serveMcp(workspace?: string) {
 
   if (!readOnly)
     server.registerTool(
+      "multica_dispatch_group",
+      {
+        description:
+          "Send 2–3 explicitly user-authorized assignments concurrently to distinct exact Cloud agent IDs in separate chats. Provide a unique request_id per assignment. Results follow input order. Delivery is independent, not atomic. Inspect needs_review items before retrying. Never retry automatically.",
+        inputSchema: {
+          group_id: id,
+          assignments: z
+            .array(
+              z.strictObject({
+                agent_id: id,
+                message: z.string().min(1).max(64000),
+                request_id: id,
+              }),
+            )
+            .min(2)
+            .max(3),
+        },
+        annotations: write,
+      },
+      ({ group_id, assignments }, { signal }) =>
+        run(async () => {
+          if (
+            assignments.some((a) => !a.message.trim()) ||
+            new Set(assignments.map((a) => a.request_id)).size !==
+              assignments.length ||
+            new Set(assignments.map((a) => a.agent_id)).size !==
+              assignments.length
+          )
+            throw new InputError(
+              "Use distinct agents, unique request IDs and nonempty messages.",
+            );
+          const api = await client();
+          const agents = new Set((await api.agents(signal)).map((a) => a.id));
+          if (assignments.some((a) => !agents.has(a.agent_id)))
+            throw new InputError(
+              "Unknown agent ID. Check multica_list_agents.",
+            );
+          const db = tasks(api);
+          signal.throwIfAborted();
+          const results = await Promise.all(
+            assignments.map(async ({ agent_id, message, request_id }) => {
+              try {
+                const sent = await db.send(agent_id, message, signal, {
+                  group_id,
+                  request_id,
+                });
+                return { request_id, ...sent };
+              } catch (error) {
+                return {
+                  agent_id,
+                  request_id,
+                  status: "needs_review",
+                  reason:
+                    error instanceof InputError
+                      ? error.message
+                      : "Check Cloud delivery before retrying.",
+                };
+              }
+            }),
+          );
+          signal.throwIfAborted();
+          return { group_id, results };
+        }),
+    );
+
+  if (!readOnly)
+    server.registerTool(
       "multica_send_task",
       {
         description:
