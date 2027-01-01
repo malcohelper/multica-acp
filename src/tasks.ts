@@ -54,6 +54,9 @@ export class TaskRegistry {
       CREATE TABLE IF NOT EXISTS task_details(
         scope TEXT,task TEXT,source TEXT DEFAULT 'mcp',group_id TEXT,parent TEXT,
         status TEXT,tracked_at TEXT,checked_at TEXT,PRIMARY KEY(scope,task));
+      CREATE TABLE IF NOT EXISTS permission_log(
+        scope TEXT,thread TEXT,at TEXT,agent TEXT,label TEXT,step TEXT,decision TEXT);
+      CREATE INDEX IF NOT EXISTS permission_log_scope ON permission_log(scope,thread);
       CREATE TABLE IF NOT EXISTS local_executions(
         scope TEXT,task TEXT,PRIMARY KEY(scope,task));
       CREATE TABLE IF NOT EXISTS dispatches(
@@ -63,6 +66,40 @@ export class TaskRegistry {
 
   close() {
     this.db.close();
+  }
+
+  logPermission(
+    thread: string,
+    agent: string,
+    label: string,
+    step: string,
+    decision: string,
+  ) {
+    this.db
+      .prepare(
+        "INSERT INTO permission_log(scope,thread,at,agent,label,step,decision) VALUES(?,?,?,?,?,?,?)",
+      )
+      .run(
+        this.scope,
+        thread,
+        new Date().toISOString(),
+        agent,
+        label,
+        step,
+        decision,
+      );
+    this.db
+      .prepare(
+        "DELETE FROM permission_log WHERE rowid IN (SELECT rowid FROM permission_log WHERE scope=? AND thread=? ORDER BY rowid DESC LIMIT -1 OFFSET 200)",
+      )
+      .run(this.scope, thread);
+  }
+  permissionLog(thread: string, limit: number) {
+    return this.db
+      .prepare(
+        "SELECT at,agent,label,step,decision FROM permission_log WHERE scope=? AND thread=? ORDER BY rowid DESC LIMIT ?",
+      )
+      .all(this.scope, thread, limit);
   }
 
   assertLocalAvailable(task: string) {
