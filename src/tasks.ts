@@ -474,6 +474,7 @@ export class TaskRegistry {
     ids: string[],
     signal: AbortSignal,
     onSingleReply?: (task: string, content: string) => void,
+    onCompleted?: (task: string, rows: Message[]) => void,
   ) {
     const groups = new Map<string, string[]>();
     const results = new Map<string, Omit<Snapshot, "rows">>();
@@ -500,6 +501,7 @@ export class TaskRegistry {
           signal.throwIfAborted();
           for (const [task, { rows, ...state }] of states) {
             results.set(task, state);
+            if (state.status === "completed") onCompleted?.(task, rows);
             if (
               state.status === "completed" &&
               rows.length === 1 &&
