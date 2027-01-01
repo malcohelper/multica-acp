@@ -25,7 +25,7 @@ This preview is pending publication. The npm install instructions below install 
 
 ### MCP features
 
-- **24 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **25 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -63,6 +63,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_task_workspace` | Verify the MCP worktree first. Use `action: "bind"` with a tracked task ID to remember the worktree location, branch and HEAD locally. Inspect for drift with `inspect` (default). Use `unbind` before changing the association. This grants no file permissions. |
 | `multica_workspace_context` | Inspect the MCP working directory, which can differ from the active T3 project. No automatic upload. |
 | `multica_dispatch_group` | Send 2–3 approved assignments in parallel. Use a shared `group_id` and a distinct exact `agent_id`, `message` and unique `request_id` per assignment. Each agent gets a separate chat. Inspect each result in input order. Check Cloud for `needs_review` before retrying. Reuse request IDs only for identical assignments. |
+| `multica_group_status` | Refresh up to 20 tracked tasks by `group_id`, newest first. Read `page_counts` and each agent’s task status. Pass `next_offset` as `offset` until null. Check dispatch results separately for assignments without a confirmed task ID. |
 | `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
 | `multica_task_usage` | Reads per-model input, output, cache read and cache write tokens for `task_id`. Empty usage returns null totals. |
 | `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |

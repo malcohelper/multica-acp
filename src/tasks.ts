@@ -449,6 +449,27 @@ export class TaskRegistry {
     return (await this.inspectChat(chat, [task], signal)).get(task)!;
   }
 
+  async groupStatus(group_id: string, offset: number, signal: AbortSignal) {
+    const page = this.list({ group_id, offset, limit: 20 });
+    const states = await this.batch(
+      page.tasks.map((t) => t.task_id),
+      signal,
+    );
+    const counts: Record<string, number> = {};
+    const tasks = states.map((state, index) => {
+      counts[state.status] = (counts[state.status] ?? 0) + 1;
+      const { agent_id, parent_task_id } = page.tasks[index];
+      return { ...state, agent_id, parent_task_id };
+    });
+    return {
+      group_id,
+      offset,
+      next_offset: page.next_offset,
+      page_counts: counts,
+      tasks,
+    };
+  }
+
   async batch(
     ids: string[],
     signal: AbortSignal,

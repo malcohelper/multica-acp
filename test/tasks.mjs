@@ -280,3 +280,43 @@ test("workspace bindings persist, isolate logins and never silently rebind", (t)
   assert.equal(db.workspaceBinding("t", "inspect", current).bound, false);
   assert.throws(() => db.workspaceBinding("missing", "bind", current));
 });
+
+test("group status isolates pages, agents and unavailable chats", async (t) => {
+  let reads = 0;
+  const db = new TaskRegistry({
+    c: config("group-status"),
+    pending: async () => ({}),
+    history: async (chat) => {
+      reads++;
+      if (chat === "offline") throw Error("offline");
+      return [
+        { role: "assistant", task_id: "t19", failure_reason: "failed" },
+        { role: "assistant", task_id: "t18", content: "private" },
+      ];
+    },
+  });
+  t.after(() => db.close());
+  for (let i = 0; i < 22; i++)
+    db.track({
+      task: "t" + i,
+      agent: "a" + i,
+      group_id: i === 21 ? "other" : "g",
+      chat: i === 20 ? "offline" : "shared",
+    });
+  const first = await db.groupStatus("g", 0, signal);
+  assert.equal(first.next_offset, 20);
+  assert.equal(first.tasks[0].agent_id, "a20");
+  assert.deepEqual(first.page_counts, {
+    unavailable: 1,
+    failed: 1,
+    completed: 1,
+    awaiting_reply: 17,
+  });
+  assert.equal(JSON.stringify(first).includes("private"), false);
+  assert.equal(reads, 2);
+  const last = await db.groupStatus("g", 20, signal);
+  assert.equal(last.next_offset, null);
+  assert.deepEqual(last.page_counts, { awaiting_reply: 1 });
+  assert.deepEqual((await db.groupStatus("empty", 0, signal)).tasks, []);
+  assert.equal(reads, 3);
+});
