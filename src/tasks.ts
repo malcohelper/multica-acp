@@ -309,7 +309,16 @@ export class TaskRegistry {
   ) {
     const pending = await this.api.pending(chat, signal);
     const results = new Map<string, Snapshot>();
-    let history: Message[] | null | undefined;
+    // Index only the requested replies. A group refresh scans history once
+    // even when every task belongs to the same long-running conversation.
+    let history: Map<string, Message[]> | null | undefined;
+    const requested = new Set(ids);
+    const save = this.db.prepare(
+      `INSERT INTO task_details(scope,task,status,checked_at)
+        SELECT scope,task,?,? FROM tasks WHERE scope=? AND task=?
+        ON CONFLICT(scope,task) DO UPDATE SET status=excluded.status,checked_at=excluded.checked_at
+        WHERE task_details.status NOT IN ('completed','failed') OR excluded.status IN ('completed','failed')`,
+    );
     for (const task of ids) {
       const { position, total, queued } = queueState(pending, task);
       let state: Snapshot;
@@ -323,7 +332,16 @@ export class TaskRegistry {
       } else {
         if (history === undefined) {
           try {
-            history = await this.api.history(chat, signal);
+            const messages = await this.api.history(chat, signal);
+            history = new Map();
+            for (const message of messages) {
+              const id = message.task_id;
+              if (!id || message.role !== "assistant" || !requested.has(id))
+                continue;
+              const group = history.get(id) ?? [];
+              group.push(message);
+              history.set(id, group);
+            }
           } catch (e) {
             if (!partial) throw e;
             history = null;
@@ -333,7 +351,7 @@ export class TaskRegistry {
           results.set(task, { status: "unavailable", rows: [] });
           continue;
         }
-        const rows = matchingReplies(history, task);
+        const rows = history.get(task) ?? [];
         state = {
           status: rows.some((m) => m.failure_reason)
             ? "failed"
@@ -343,14 +361,8 @@ export class TaskRegistry {
           rows,
         };
       }
-      this.db
-        .prepare(
-          `INSERT INTO task_details(scope,task,status,checked_at)
-        SELECT scope,task,?,? FROM tasks WHERE scope=? AND task=?
-        ON CONFLICT(scope,task) DO UPDATE SET status=excluded.status,checked_at=excluded.checked_at
-        WHERE task_details.status NOT IN ('completed','failed') OR excluded.status IN ('completed','failed')`,
-        )
-        .run(state.status, new Date().toISOString(), this.scope, task);
+      signal.throwIfAborted();
+      save.run(state.status, new Date().toISOString(), this.scope, task);
       results.set(task, state);
     }
     return results;
