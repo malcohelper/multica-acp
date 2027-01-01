@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-two tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty-three tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -89,6 +89,13 @@ test(
             role: "assistant",
             content:
               'MULTICA_LOCAL_CHECK {"name":"installed","tool":"echo","arguments":{"text":"hello"}}',
+          },
+          {
+            id: "diff",
+            task_id: "t9",
+            role: "assistant",
+            content:
+              "```diff\n--- a/demo.txt\n+++ b/demo.txt\n@@ -1 +1 @@\n-updated\n+reviewed\n```",
           },
           ...["t6", "t7", "t8"].map((task_id) => ({
             id: "reply-" + task_id,
@@ -262,10 +269,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 22);
+    assert.equal(tools.length, 23);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      9,
+      10,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -741,6 +748,28 @@ test(
     };
     assert.equal((await call("share_file", accepted)).task_id, "t9");
     await call("share_file", accepted, true);
+    const patch = { task_id: "t9", paths: ["demo.txt"] };
+    const target = join(cwd, "demo.txt");
+    writeFileSync(target, "updated\n");
+    await call("review_patch", patch, true);
+    await call("task_workspace", { task_id: "t9", action: "bind" });
+    const proposal = await call("review_patch", patch);
+    assert.match(proposal.preview, /\+reviewed/);
+    assert.deepEqual(proposal.choices, ["approve", "deny"]);
+    const apply = {
+      ...patch,
+      approval_id: proposal.approval_id,
+      decision: "approve",
+    };
+    writeFileSync(target, "updated\nextra\n");
+    await call("review_patch", apply, true);
+    assert.equal(readFileSync(target, "utf8"), "updated\nextra\n");
+    writeFileSync(target, "updated\n");
+    const again = await call("review_patch", patch);
+    const approvedPatch = { ...apply, approval_id: again.approval_id };
+    assert.equal((await call("review_patch", approvedPatch)).status, "applied");
+    assert.equal(readFileSync(target, "utf8"), "reviewed\n");
+    await call("review_patch", approvedPatch, true);
     assert.equal(sends, 9);
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
