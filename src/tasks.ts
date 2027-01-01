@@ -175,7 +175,67 @@ export class TaskRegistry {
     return ref;
   }
 
-  list({ agent_id, group_id, status, source, offset, limit }: Filters) {
+  dashboard({
+    offset,
+    agent_id,
+    group_id,
+    source,
+  }: Omit<Filters, "status" | "limit">) {
+    const { where, args } = this.taskFilter({ agent_id, group_id, source });
+    const rows = this.db
+      .prepare(
+        `SELECT agent,COALESCE(status,'unknown') AS state,COUNT(*) AS n,COUNT(checked_at) AS checked,MAX(checked_at) AS latest
+    FROM tasks LEFT JOIN task_details USING(scope,task) WHERE ${where}
+    GROUP BY agent,COALESCE(status,'unknown') ORDER BY agent,state`,
+      )
+      .iterate(...args);
+    const summary = () => ({
+      total: 0,
+      active: 0,
+      unchecked: 0,
+      last_checked_at: null as string | null,
+      by_status: {} as Record<string, number>,
+    });
+    const totals = summary();
+    const agents: Array<ReturnType<typeof summary> & { agent_id: string }> = [];
+    let count = 0;
+    let current: (typeof agents)[number] | undefined;
+    for (const row of rows) {
+      const agent = String(row.agent);
+      if (!current || current.agent_id !== agent) {
+        current = { agent_id: agent, ...summary() };
+        if (count >= offset && agents.length < 20) agents.push(current);
+        count++;
+      }
+      const state = String(row.state);
+      const n = Number(row.n);
+      for (const item of [totals, current]) {
+        item.total += n;
+        item.unchecked += n - Number(row.checked);
+        if (state !== "completed" && state !== "failed") item.active += n;
+        item.by_status[state] = (item.by_status[state] ?? 0) + n;
+        if (
+          typeof row.latest === "string" &&
+          row.latest > (item.last_checked_at ?? "")
+        )
+          item.last_checked_at = row.latest;
+      }
+    }
+    return {
+      cached: true,
+      totals,
+      agent_count: count,
+      agents,
+      next_offset: count > offset + 20 ? offset + 20 : null,
+    };
+  }
+
+  private taskFilter({
+    agent_id,
+    group_id,
+    status,
+    source,
+  }: Omit<Filters, "offset" | "limit">) {
     const conditions = ["scope=?"];
     const args = [this.scope];
     for (const [column, value] of [
@@ -196,12 +256,16 @@ export class TaskRegistry {
       conditions.push("COALESCE(status,'unknown')=?");
       args.push(status);
     }
+    return { where: conditions.join(" AND "), args };
+  }
+  list({ offset, limit, ...filters }: Filters) {
+    const { where, args } = this.taskFilter(filters);
     const tasks = this.db
       .prepare(
         `SELECT task AS task_id,agent AS agent_id,
       group_id,parent AS parent_task_id,COALESCE(source,'mcp') AS source,
       COALESCE(status,'unknown') AS status,tracked_at,checked_at FROM tasks
-      LEFT JOIN task_details USING(scope,task) WHERE ${conditions.join(" AND ")}
+      LEFT JOIN task_details USING(scope,task) WHERE ${where}
       ORDER BY tasks.rowid DESC LIMIT ? OFFSET ?`,
       )
       .all(...args, limit + 1, offset) as ListedTask[];

@@ -36,7 +36,7 @@ This preview is pending publication. The npm install instructions below install 
 
 ### MCP features
 
-- **27 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **28 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -66,6 +66,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |
 | `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
+| `multica_dashboard` | Ask T3 for a table of cached task counts by agent and status. Filter by `agent_id`, `group_id` or `source`. Totals cover all matching tasks, with 20 agents per page. Active includes unknown tasks. Refresh with group or batch status first for current data. |
 | `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
 | `multica_watch_tasks` | Replace the session watch with up to 20 tracked IDs in `task_ids`. Pass `[]` to stop. Refresh on WebSocket signals with a 15-second polling fallback and backoff on errors. Watching ends at completion, failure or disconnect. |
 | `multica_watch_events` | Read up to 200 recent status events. Pass the last cursor as `after`. Optional `wait_seconds` ranges from 0 (default) to 20. An empty result does not imply completion. Refresh if `missed` is true. A `local_request` flag is a suggestion only. Inspect with `multica_task_result` and follow the approval flow. |
