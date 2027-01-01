@@ -34,6 +34,13 @@ export class TaskInbox {
 }
 export class TaskWatch {
   private controller?: AbortController;
+  private sleeper?: AbortController;
+  private pending = false;
+  notify() {
+    if (!this.ids.length) return;
+    this.pending = true;
+    this.sleeper?.abort();
+  }
   private ids: string[] = [];
   constructor(
     private refresh: (ids: string[], signal: AbortSignal) => Promise<State[]>,
@@ -41,6 +48,7 @@ export class TaskWatch {
   ) {}
   replace(ids: string[]) {
     this.controller?.abort();
+    this.pending = false;
     this.ids = [...new Set(ids)];
     if (this.ids.length) {
       this.controller = new AbortController();
@@ -52,8 +60,20 @@ export class TaskWatch {
     let delay = this.delay;
     while (!signal.aborted && this.ids.length) {
       try {
-        await wait(delay, undefined, { signal, ref: false });
+        if (!this.pending) {
+          const sleeper = (this.sleeper = new AbortController());
+          await wait(delay, undefined, {
+            signal: AbortSignal.any([signal, sleeper.signal]),
+            ref: false,
+          }).catch((error) => {
+            if (!sleeper.signal.aborted) throw error;
+          });
+        }
         signal.throwIfAborted();
+        // Coalesce bursts, including signals received during the previous HTTP refresh.
+        if (this.pending) await wait(500, undefined, { signal, ref: false });
+        signal.throwIfAborted();
+        this.pending = false;
         const rows = await this.refresh(this.ids, signal);
         signal.throwIfAborted();
         this.ids = rows
