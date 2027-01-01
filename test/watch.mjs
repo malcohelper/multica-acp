@@ -80,3 +80,20 @@ test("realtime bursts trigger an early refresh and preserve signals during reads
     watch.replace([]);
   }
 });
+test("event wait handles concurrent readers, replay, cancellation, timeout and replacement", async () => {
+  const inbox = new TaskInbox();
+  const ctl = new AbortController();
+  const read = (after = 0, ms = 2000) =>
+    inbox.waitForChange(after, ms, ctl.signal);
+  const readers = [read(), read()];
+  inbox.record([{ task_id: "t", status: "completed", local_request: true }]);
+  for (const result of await Promise.all(readers))
+    assert.deepEqual(result, await read());
+  assert.deepEqual(await read(1, 5), inbox.read(1));
+  const pending = read(1);
+  inbox.record([]);
+  assert.deepEqual(await pending, inbox.read(1));
+  const cancelled = read(1);
+  ctl.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+});
