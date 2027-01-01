@@ -276,7 +276,8 @@ test(
       request_id: "unique-key",
       group_id: "project-1",
     };
-    assert.deepEqual(await call("watch_events"), {
+    await call("watch_events", { wait_seconds: 21 }, true);
+    assert.deepEqual(await call("watch_events", { wait_seconds: 20 }), {
       events: [],
       cursor: 0,
       missed: false,

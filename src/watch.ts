@@ -5,6 +5,29 @@ export class TaskInbox {
   private sequence = 0;
   private events: Change[] = [];
   private last = new Map<string, string>();
+  private listeners = new Set<() => void>();
+  wake() {
+    for (const listener of this.listeners) listener();
+    this.listeners.clear();
+  }
+  async waitForChange(after: number, ms: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (ms > 0 && after === this.sequence && this.listeners.size < 20) {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", finish);
+          this.listeners.delete(finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        signal.addEventListener("abort", finish, { once: true });
+        this.listeners.add(finish);
+      });
+      signal.throwIfAborted();
+    }
+    return this.read(after);
+  }
   record(rows: State[]) {
     const changes: Change[] = [];
     for (const { task_id, status, local_request } of rows) {
@@ -21,6 +44,7 @@ export class TaskInbox {
     }
     this.last = new Map(rows.map((r) => [r.task_id, r.status]));
     this.events = this.events.concat(changes).slice(-200);
+    if (changes.length || !rows.length) this.wake();
     return changes;
   }
   read(after: number) {
