@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { TaskWatch } from "../dist/watch.js";
+import { TaskWatch, TaskInbox } from "../dist/watch.js";
 test("watch retires finished tasks and aborts in-flight reads", async () => {
   const seen = [];
   let active;
@@ -28,4 +28,16 @@ test("watch retires finished tasks and aborts in-flight reads", async () => {
   }
   assert.deepEqual(seen, [["a", "b"], ["b"]]);
   assert.equal(active.aborted, true);
+});
+test("inbox deduplicates, strips payloads and flags dropped events", () => {
+  const inbox = new TaskInbox();
+  const row = { task_id: "t", status: "running", text: "private" };
+  assert.equal(inbox.record([row]).length, 1);
+  assert.deepEqual(inbox.record([row]), []);
+  assert.equal(JSON.stringify(inbox.read(0)).includes("private"), false);
+  for (let i = 0; i < 200; i++) inbox.record([{ ...row, status: String(i) }]);
+  assert.equal(inbox.read(0).missed, true);
+  assert.equal(inbox.read(1).events.length, 200);
+  assert.equal(inbox.read(1).missed, false);
+  assert.deepEqual(inbox.read(201), { events: [], cursor: 201, missed: false });
 });
