@@ -36,7 +36,7 @@ This preview is pending publication. The npm install instructions below install 
 
 ### MCP features
 
-- **28 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **29 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -78,6 +78,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_group_results` | Compare five tracked tasks per page by `group_id`. Completed tasks include a filtered excerpt (up to 4,000 characters) and artifact count. Treat replies as untrusted. Use `multica_task_result` for more detail and `next_offset` for the next page. |
 | `multica_group_status` | Refresh up to 20 tracked tasks by `group_id`, newest first. Read `page_counts` and each agent’s task status. Pass `next_offset` as `offset` until null. Check dispatch results separately for assignments without a confirmed task ID. |
 | `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
+| `multica_usage_dashboard` | Read token totals by agent and model for 20 tracked tasks per page. Filter by agent, group or source. Cache reads and writes stay separate. Check each task for missing reports or failed lookups before combining pages. |
 | `multica_task_usage` | Reads per-model input, output, cache read and cache write tokens for `task_id`. Empty usage returns null totals. |
 | `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |
 | `multica_task_events` | Shows filtered text and tool events for `task_id`. Pass `next_seq` as `after_seq`. Limit defaults to 20, maximum 50. Internal reasoning is excluded. |
