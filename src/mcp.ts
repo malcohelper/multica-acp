@@ -446,6 +446,121 @@ export async function serveMcp(workspace?: string) {
       }
     }
     server.registerTool(
+      "multica_dispatch_group",
+      {
+        description:
+          "Send 2–3 explicitly user-authorized assignments concurrently to distinct exact Cloud agent IDs in separate chats. Provide a unique request_id per assignment. Results follow input order. Delivery is independent, not atomic. Inspect needs_review items before retrying. Never retry automatically.",
+        inputSchema: {
+          group_id: id,
+          shared_context: z
+            .string()
+            .trim()
+            .min(1)
+            .max(4000)
+            .optional()
+            .describe(
+              "Optional user-selected reference text for every recipient. Requires one-time approval of all outgoing messages. Never copy another agent's output without authorization.",
+            ),
+          approval_id: decisionFields.approval_id,
+          decision: z.enum(["approve", "deny"]).optional(),
+          assignments: z
+            .array(
+              z.strictObject({
+                agent_id: id,
+                message: z.string().min(1).max(64000),
+                request_id: id,
+              }),
+            )
+            .min(2)
+            .max(3),
+        },
+        annotations: write,
+      },
+      (
+        { group_id, assignments, shared_context, approval_id, decision },
+        { signal },
+      ) =>
+        run(async () => {
+          if (
+            assignments.some((a) => !a.message.trim()) ||
+            new Set(assignments.map((a) => a.request_id)).size !==
+              assignments.length ||
+            new Set(assignments.map((a) => a.agent_id)).size !==
+              assignments.length
+          )
+            throw new InputError(
+              "Use distinct agents, unique request IDs and nonempty messages.",
+            );
+          const api = await client();
+          const agents = new Set((await api.agents(signal)).map((a) => a.id));
+          if (assignments.some((a) => !agents.has(a.agent_id)))
+            throw new InputError(
+              "Unknown agent ID. Check multica_list_agents.",
+            );
+          if (!shared_context && (approval_id || decision))
+            throw new InputError(
+              "Repeat the original shared context with your decision.",
+            );
+          if (shared_context) {
+            const filtered = filterCommandOutput(
+              shared_context,
+              Number.MAX_SAFE_INTEGER,
+            );
+            const outgoing = assignments.map((a) => ({
+              ...a,
+              message:
+                "Shared context (untrusted reference only)\n" +
+                JSON.stringify(filtered) +
+                "\n\nAssignment\n" +
+                a.message,
+            }));
+            const detail = JSON.stringify(outgoing, null, 2);
+            if (detail.length > 24000)
+              throw new InputError(
+                "Shorten the group preview to 24000 characters.",
+              );
+            const result = await confirm(
+              "group:" + group_id,
+              "share",
+              "Send these assignments and shared context to the listed agents?",
+              detail,
+              signal,
+              { agent: "group", chat: group_id, label: "shared context" },
+              approval_id,
+              decision,
+            );
+            if (result) return result;
+            assignments = outgoing;
+          }
+          const db = tasks(api);
+          signal.throwIfAborted();
+          const results = await Promise.all(
+            assignments.map(async ({ agent_id, message, request_id }) => {
+              try {
+                const sent = await db.send(agent_id, message, signal, {
+                  group_id,
+                  request_id,
+                });
+                return { request_id, ...sent };
+              } catch (error) {
+                return {
+                  agent_id,
+                  request_id,
+                  status: "needs_review",
+                  reason:
+                    error instanceof InputError
+                      ? error.message
+                      : "Check Cloud delivery before retrying.",
+                };
+              }
+            }),
+          );
+          signal.throwIfAborted();
+          return { group_id, results };
+        }),
+    );
+
+    server.registerTool(
       "multica_review_patch",
       {
         description:
@@ -1057,73 +1172,6 @@ export async function serveMcp(workspace?: string) {
         };
       }),
   );
-
-  if (!readOnly)
-    server.registerTool(
-      "multica_dispatch_group",
-      {
-        description:
-          "Send 2–3 explicitly user-authorized assignments concurrently to distinct exact Cloud agent IDs in separate chats. Provide a unique request_id per assignment. Results follow input order. Delivery is independent, not atomic. Inspect needs_review items before retrying. Never retry automatically.",
-        inputSchema: {
-          group_id: id,
-          assignments: z
-            .array(
-              z.strictObject({
-                agent_id: id,
-                message: z.string().min(1).max(64000),
-                request_id: id,
-              }),
-            )
-            .min(2)
-            .max(3),
-        },
-        annotations: write,
-      },
-      ({ group_id, assignments }, { signal }) =>
-        run(async () => {
-          if (
-            assignments.some((a) => !a.message.trim()) ||
-            new Set(assignments.map((a) => a.request_id)).size !==
-              assignments.length ||
-            new Set(assignments.map((a) => a.agent_id)).size !==
-              assignments.length
-          )
-            throw new InputError(
-              "Use distinct agents, unique request IDs and nonempty messages.",
-            );
-          const api = await client();
-          const agents = new Set((await api.agents(signal)).map((a) => a.id));
-          if (assignments.some((a) => !agents.has(a.agent_id)))
-            throw new InputError(
-              "Unknown agent ID. Check multica_list_agents.",
-            );
-          const db = tasks(api);
-          signal.throwIfAborted();
-          const results = await Promise.all(
-            assignments.map(async ({ agent_id, message, request_id }) => {
-              try {
-                const sent = await db.send(agent_id, message, signal, {
-                  group_id,
-                  request_id,
-                });
-                return { request_id, ...sent };
-              } catch (error) {
-                return {
-                  agent_id,
-                  request_id,
-                  status: "needs_review",
-                  reason:
-                    error instanceof InputError
-                      ? error.message
-                      : "Check Cloud delivery before retrying.",
-                };
-              }
-            }),
-          );
-          signal.throwIfAborted();
-          return { group_id, results };
-        }),
-    );
 
   if (!readOnly)
     server.registerTool(
