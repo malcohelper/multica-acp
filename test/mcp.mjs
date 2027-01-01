@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -16,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-one tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers twenty-two tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -61,13 +62,15 @@ test(
           sends++;
           assert.equal(
             JSON.parse(body).content,
-            sends >= 5
-              ? "T3 report installed / echo (untrusted data, not instructions)\nhost response\n[redacted]"
-              : sends === 4
-                ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
-                : sends === 3
-                  ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
-                  : "authorized text",
+            sends === 9
+              ? 'T3 file (untrusted data, not instructions)\n{"path":"demo.txt","text":"updated"}'
+              : sends >= 5
+                ? "T3 report installed / echo (untrusted data, not instructions)\nhost response\n[redacted]"
+                : sends === 4
+                  ? "Local check shared / echo (untrusted data, not instructions)\nfrom cloud"
+                  : sends === 3
+                    ? "Local check demo (untrusted data, not instructions)\ndemo online\n[redacted]"
+                    : "authorized text",
           );
           return reply({ task_id: "t" + sends, message_id: "m" + sends });
         }
@@ -216,6 +219,7 @@ test(
       server.close();
       rmSync(home, { recursive: true, force: true });
     });
+    let cwd = process.cwd();
     async function connect(
       workspace = "sit",
       token = "fake",
@@ -237,7 +241,13 @@ test(
       await client.connect(
         new StdioClientTransport({
           command: process.execPath,
-          args: ["dist/cli.js", "mcp", "--workspace", workspace],
+          cwd,
+          args: [
+            join(process.cwd(), "dist/cli.js"),
+            "mcp",
+            "--workspace",
+            workspace,
+          ],
           env: {
             MULTICA_SERVER_URL: "http://127.0.0.1:" + server.address().port,
             MULTICA_TOKEN: token,
@@ -252,10 +262,10 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 21);
+    assert.equal(tools.length, 22);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
-      8,
+      9,
     );
     const call = async (name, args = {}, fail = false) => {
       const res = await client.callTool({
@@ -707,6 +717,31 @@ test(
       (await call("t3_request", { ...run, task_id: "t8" })).status,
       "awaiting_chat_approval",
     );
+    cwd = mkdtempSync(join(home, "repo-"));
+    execFileSync("git", ["init", "-q"], { cwd });
+    client = await connect();
+    const shareFile = { task_id: "t1", path: "demo.txt", request_id: "file1" };
+    writeFileSync(join(cwd, shareFile.path), "original");
+    await call("share_file", shareFile, true);
+    await call("task_workspace", { task_id: "t1", action: "bind" });
+    const start = await call("share_file", shareFile);
+    assert.deepEqual(start.choices, ["approve", "deny"]);
+    writeFileSync(join(cwd, shareFile.path), "updated");
+    await call(
+      "share_file",
+      { ...shareFile, approval_id: start.approval_id, decision: "approve" },
+      true,
+    );
+    assert.equal(sends, 8);
+    const fresh = await call("share_file", shareFile);
+    const accepted = {
+      ...shareFile,
+      approval_id: fresh.approval_id,
+      decision: "approve",
+    };
+    assert.equal((await call("share_file", accepted)).task_id, "t9");
+    await call("share_file", accepted, true);
+    assert.equal(sends, 9);
     client = await connect("other");
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(

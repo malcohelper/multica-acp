@@ -19,7 +19,7 @@ This preview is pending publication. The npm install instructions below install 
 
 ### MCP features
 
-- **21 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **22 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -52,6 +52,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
 | `multica_watch_tasks` | Replace the session watch with up to 20 tracked IDs in `task_ids`. Pass `[]` to stop. Refresh on WebSocket signals with a 15-second polling fallback and backoff on errors. Watching ends at completion, failure or disconnect. |
 | `multica_watch_events` | Read up to 200 recent status events. Pass the last cursor as `after`. Optional `wait_seconds` ranges from 0 (default) to 20. An empty result does not imply completion. Refresh if `missed` is true. A `local_request` flag is a suggestion only. Inspect with `multica_task_result` and follow the approval flow. |
+| `multica_share_file` | Select one text file relative to the bound Git root (up to 12,000 characters). Review the filtered JSON before approving a follow-up in the original chat. Check for sensitive data even after filtering. Reuse the same `request_id` on retry. |
 | `multica_task_workspace` | Verify the MCP worktree first. Use `action: "bind"` with a tracked task ID to remember the worktree location, branch and HEAD locally. Inspect for drift with `inspect` (default). Use `unbind` before changing the association. This grants no file permissions. |
 | `multica_workspace_context` | Inspect the MCP working directory, which can differ from the active T3 project. No automatic upload. |
 | `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
