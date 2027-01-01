@@ -618,12 +618,15 @@ test(
       return call(name, {
         ...args,
         approval_id: question.approval_id,
-        decision: "allow_thread",
+        decision: name === "t3_request" ? "allow_15m" : "allow_thread",
       });
     };
     assert.equal(
       (await remember("t3_request", run)).status,
       "awaiting_host_execution",
+    );
+    assert.ok(
+      (await call("t3_permissions", { thread_id })).permissions[0].expires_at,
     );
     const send = { ...report, task_id: "t6", thread_id };
     await call("t3_report", { ...send, thread_id: other }, true);
