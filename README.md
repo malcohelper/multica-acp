@@ -9,7 +9,7 @@ Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica a
 This preview is pending publication. The npm install instructions below install the latest published release.
 
 - **Background monitoring** checks up to 20 tasks per MCP session. Ask T3 to watch your task IDs and show changes. Clients can receive MCP log notifications or read the event queue. A notification does not guarantee T3 will start a new turn.
-- **Timed approvals** let you allow execution and sharing separately for 15 minutes or an hour. Review the last 200 permission decisions per thread and login.
+- **Timed approvals** let you allow execution and sharing separately for 15 minutes or an hour. The local log retains up to 200 decisions per thread and login. You can review the 100 most recent decisions.
 - **Workspace context** reports the local repository, branch and commit on request. Use the approved Git check for changes.
 
 ### MCP features
@@ -37,7 +37,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 
 | Tool | Arguments and behavior |
 | --- | --- |
-| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `history_limit` to include recent decisions. Set `revoke` to `execute`, `share` or `all` to clear them. |
+| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `history_limit` to an integer from 1 to 100 to include recent decisions, newest first. Set `revoke` to `execute`, `share` or `all` to clear them. |
 | `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
 | `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. |
 | `multica_local_checks` | List allowed local check names, working directory and host approval support. |
