@@ -41,3 +41,18 @@ test("inbox deduplicates, strips payloads and flags dropped events", () => {
   assert.equal(inbox.read(1).missed, false);
   assert.deepEqual(inbox.read(201), { events: [], cursor: 201, missed: false });
 });
+
+test("watch surfaces only an MCP request flag without arguments", () => {
+  const inbox = new TaskInbox();
+  const events = inbox.record(
+    ["completed", "failed"].map((status) => ({
+      task_id: status,
+      status,
+      local_request: true,
+      arguments: { private: true },
+    })),
+  );
+  assert.equal(events[0].local_request, true);
+  assert.equal(events[1].local_request, undefined);
+  assert.equal(JSON.stringify(inbox.read(0)).includes("private"), false);
+});

@@ -410,7 +410,11 @@ export class TaskRegistry {
     return (await this.inspectChat(chat, [task], signal)).get(task)!;
   }
 
-  async batch(ids: string[], signal: AbortSignal) {
+  async batch(
+    ids: string[],
+    signal: AbortSignal,
+    onSingleReply?: (task: string, content: string) => void,
+  ) {
     const groups = new Map<string, string[]>();
     const results = new Map<string, Omit<Snapshot, "rows">>();
     for (const task of new Set(ids)) {
@@ -434,8 +438,15 @@ export class TaskRegistry {
           deadline.throwIfAborted();
           const states = await this.inspectChat(chat, tasks, deadline, true);
           signal.throwIfAborted();
-          for (const [task, { rows, ...state }] of states)
+          for (const [task, { rows, ...state }] of states) {
             results.set(task, state);
+            if (
+              state.status === "completed" &&
+              rows.length === 1 &&
+              typeof rows[0].content === "string"
+            )
+              onSingleReply?.(task, rows[0].content);
+          }
         } catch {
           signal.throwIfAborted();
           for (const task of tasks)
