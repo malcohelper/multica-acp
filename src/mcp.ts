@@ -1,3 +1,4 @@
+import { Grants, type Grant } from "./grants.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -181,14 +182,7 @@ export async function serveMcp(workspace?: string) {
       .describe(
         "Current T3 thread UUID from the host only. Omit if unavailable.",
       );
-    type Grant = {
-      thread: string;
-      agent: string;
-      label: string;
-      step: "execute" | "share";
-      chat?: string;
-    };
-    const grants = new Map<string, Grant>();
+    const grants = new Grants();
     server.registerTool(
       "multica_t3_permissions",
       {
@@ -202,19 +196,15 @@ export async function serveMcp(workspace?: string) {
       },
       ({ thread_id, revoke }) =>
         run(async () => {
-          const permissions: Grant[] = [];
-          for (const [key, g] of grants) {
-            if (g.thread !== thread_id) continue;
-            if (revoke === "all" || revoke === g.step) grants.delete(key);
-            else permissions.push(g);
-          }
-          return { permissions };
+          return { permissions: grants.list(thread_id, revoke) };
         }),
     );
     const decisionFields = {
       thread_id: threadId.optional(),
       approval_id: z.string().uuid().optional(),
-      decision: z.enum(["approve", "allow_thread", "deny"]).optional(),
+      decision: z
+        .enum(["approve", "allow_15m", "allow_1h", "allow_thread", "deny"])
+        .optional(),
     };
     const prompts = new Map<
       string,
@@ -243,7 +233,6 @@ export async function serveMcp(workspace?: string) {
             ...(step === "share" ? { chat: scope.chat } : {}),
           }
         : undefined;
-      const grantKey = JSON.stringify(grant ?? null);
       const key = JSON.stringify([task, step, scope.thread]);
       const digest = createHash("sha256")
         .update(JSON.stringify([title, detail]))
@@ -251,7 +240,7 @@ export async function serveMcp(workspace?: string) {
       const now = Date.now();
       for (const [k, v] of prompts) if (v.expires <= now) prompts.delete(k);
       if (!approval_id && !decision) {
-        if (grant && grants.has(grantKey)) return;
+        if (grant && grants.has(grant)) return;
         if (prompts.size >= 100)
           throw new InputError("Too many pending approvals.");
         const id = randomUUID();
@@ -264,7 +253,7 @@ export async function serveMcp(workspace?: string) {
           title,
           preview: detail,
           choices: grant
-            ? ["approve", "allow_thread", "deny"]
+            ? ["approve", "allow_15m", "allow_1h", "allow_thread", "deny"]
             : ["approve", "deny"],
           ...(grant
             ? {
@@ -276,7 +265,7 @@ export async function serveMcp(workspace?: string) {
               }
             : {}),
           instructions:
-            "Ask the user in T3 chat now. Show the exact preview. Offer Allow once, Always allow in this thread (only when allow_thread is in choices, explain remember_warning), and Deny. Wait for an explicit answer. Repeat this same tool call with approval_id and selected decision. Never decide on behalf of the user.",
+            "Ask the user in T3 chat now. Show the exact preview. Offer Allow once, 15 minutes, 1 hour, Always allow in this thread (only when allow_thread is in choices, explain remember_warning), and Deny. Only offer durations included in choices. Wait for an explicit answer. Repeat this same tool call with approval_id and selected decision. Never decide on behalf of the user.",
         };
       }
       const prompt = prompts.get(key);
@@ -287,11 +276,11 @@ export async function serveMcp(workspace?: string) {
         return { status: "declined", step, task_id: task };
       if (prompt.digest !== digest)
         throw new InputError("Preview changed. Request a new approval.");
-      if (decision === "allow_thread") {
+      if (decision !== "approve") {
         if (!grant)
           throw new InputError("Thread ID required for remembered approval.");
         signal.throwIfAborted();
-        grants.set(grantKey, grant);
+        grants.remember(grant, decision);
       }
     }
     const reviewing = new Set<string>();
