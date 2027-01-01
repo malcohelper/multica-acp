@@ -1,12 +1,18 @@
-# multica-acp · v0.12.0 preview
+# multica-acp · v0.13.0 preview
 
 [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
 
 Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
 
-### New in 0.12.0
+### New in 0.13.0
 
 This preview is pending publication. The npm install instructions below install the latest published release.
+
+1. **Check the worktree.** Ask T3 to run `multica_workspace_context` and confirm the MCP process is in the intended project. Bind the tracked task with `multica_task_workspace`. Binding records the current branch and commit locally.
+2. **Share a file.** Select a relative path and ask for a preview with `multica_share_file`. Check the exact outgoing text for secrets. Approval sends it as a new task in the same Cloud chat.
+3. **Review changes.** Bind the task containing the completed reply to the intended worktree. Select the existing files to edit and use `multica_review_patch` on the fenced diff. Approve the generated local diff once, then check the working tree and run your tests. The adapter leaves staging and committing to you.
+
+### New in 0.12.0
 
 - **Realtime monitoring** uses Cloud WebSocket signals to refresh tracked tasks. If the connection drops, polling continues. Use `multica_watch_events` with `wait_seconds: 20` to wait for the next change.
 - **Follow approved reports** by passing `watch_follow_up: true` to `multica_t3_report`. The report starts a new task in the same chat. Returning results to a tool call inside a running Cloud turn is not supported.
