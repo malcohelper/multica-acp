@@ -1,12 +1,20 @@
-# multica-acp · [v0.10.0](https://github.com/malcohelper/multica-acp/releases/tag/v0.10.0)
+# multica-acp · v0.11.0 preview
 
 [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
 
 Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
 
-### New in 0.10.0
+### New in 0.11.0
 
-- **17 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+This preview is pending publication. The npm install instructions below install the latest published release.
+
+- **Background monitoring** checks up to 20 tasks per MCP session. Ask T3 to watch your task IDs and show changes. Clients can receive MCP log notifications or read the event queue. A notification does not guarantee T3 will start a new turn.
+- **Timed approvals** let you allow execution and sharing separately for 15 minutes or an hour. Review the last 200 permission decisions per thread and login.
+- **Workspace context** reports the local repository, branch and commit on request. Use the approved Git check for changes.
+
+### MCP features
+
+- **20 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -29,7 +37,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 
 | Tool | Arguments and behavior |
 | --- | --- |
-| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `revoke` to `execute`, `share` or `all` to clear them. |
+| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `history_limit` to include recent decisions. Set `revoke` to `execute`, `share` or `all` to clear them. |
 | `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
 | `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. |
 | `multica_local_checks` | List allowed local check names, working directory and host approval support. |
@@ -37,6 +45,9 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |
 | `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
 | `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
+| `multica_watch_tasks` | Replace the session watch with up to 20 tracked IDs in `task_ids`. Pass `[]` to stop. Refresh every 15 seconds with backoff on errors. Watching ends at completion, failure or disconnect. |
+| `multica_watch_events` | Read up to 200 recent status events. Pass the last cursor as `after`. Refresh if `missed` is true. A `local_request` flag is a suggestion only. Inspect with `multica_task_result` and follow the approval flow. |
+| `multica_workspace_context` | Inspect the MCP working directory, which can differ from the active T3 project. No automatic upload. |
 | `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
 | `multica_task_usage` | Reads per-model input, output, cache read and cache write tokens for `task_id`. Empty usage returns null totals. |
 | `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |
