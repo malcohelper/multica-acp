@@ -1,5 +1,34 @@
 import { setTimeout as wait } from "node:timers/promises";
 type State = { task_id: string; status: string };
+type Change = State & { sequence: number; at: string };
+export class TaskInbox {
+  private sequence = 0;
+  private events: Change[] = [];
+  private last = new Map<string, string>();
+  record(rows: State[]) {
+    const changes: Change[] = [];
+    for (const { task_id, status } of rows) {
+      if (this.last.get(task_id) === status) continue;
+      changes.push({
+        task_id,
+        status,
+        sequence: ++this.sequence,
+        at: new Date().toISOString(),
+      });
+    }
+    this.last = new Map(rows.map((r) => [r.task_id, r.status]));
+    this.events = this.events.concat(changes).slice(-200);
+    return changes;
+  }
+  read(after: number) {
+    return {
+      events: this.events.filter((e) => e.sequence > after),
+      cursor: this.sequence,
+      missed:
+        after < this.sequence - this.events.length || after > this.sequence,
+    };
+  }
+}
 export class TaskWatch {
   private controller?: AbortController;
   private ids: string[] = [];
