@@ -1,5 +1,5 @@
 import { setTimeout as wait } from "node:timers/promises";
-type State = { task_id: string; status: string };
+type State = { task_id: string; status: string; local_request?: true };
 type Change = State & { sequence: number; at: string };
 export class TaskInbox {
   private sequence = 0;
@@ -7,11 +7,14 @@ export class TaskInbox {
   private last = new Map<string, string>();
   record(rows: State[]) {
     const changes: Change[] = [];
-    for (const { task_id, status } of rows) {
+    for (const { task_id, status, local_request } of rows) {
       if (this.last.get(task_id) === status) continue;
       changes.push({
         task_id,
         status,
+        ...(local_request === true && status === "completed"
+          ? { local_request: true as const }
+          : {}),
         sequence: ++this.sequence,
         at: new Date().toISOString(),
       });

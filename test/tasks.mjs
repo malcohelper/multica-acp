@@ -218,3 +218,28 @@ test("permission metadata is limited to 200 decisions per thread and login", (t)
   assert.deepEqual(b.permissionLog("thread", 1), []);
   assert.deepEqual(a.permissionLog("another", 1), []);
 });
+
+test("watch only detects a single successful assistant response without refetching", async (t) => {
+  const found = [];
+  let calls = 0;
+  const ids = ["single", "many", "failed", "empty"];
+  const registry = new TaskRegistry({
+    c: config("single-watch"),
+    pending: async () => ({}),
+    history: async () => {
+      calls++;
+      return ["single", "many", "many", "failed"].map((task_id) => ({
+        role: "assistant",
+        task_id,
+        content: "request",
+        failure_reason: task_id === "failed" ? "failed" : null,
+      }));
+    },
+  });
+  t.after(() => registry.close());
+  for (const task of ids)
+    registry.track({ task, agent: "a", chat: "shared", group_id: null });
+  await registry.batch(ids, signal, (id, text) => found.push([id, text]));
+  assert.equal(calls, 1);
+  assert.deepEqual(found, [["single", "request"]]);
+});
