@@ -190,13 +190,41 @@ export async function serveMcp(workspace?: string) {
           "List remembered local tool permissions in this T3 thread. Set revoke to clear all or a single step. Cannot grant access.",
         inputSchema: {
           thread_id: threadId,
+          history_limit: z
+            .number()
+            .int()
+            .min(1)
+            .max(100)
+            .optional()
+            .describe(
+              "Include recent local permission decisions for this thread",
+            ),
           revoke: z.enum(["all", "execute", "share"]).optional(),
         },
         annotations: { ...write, openWorldHint: false, idempotentHint: true },
       },
-      ({ thread_id, revoke }) =>
+      ({ thread_id, revoke, history_limit }) =>
         run(async () => {
-          return { permissions: grants.list(thread_id, revoke) };
+          const permissions = grants.list(thread_id, revoke);
+          if (revoke)
+            tasks(await client()).logPermission(
+              thread_id,
+              "*",
+              "*",
+              revoke,
+              "revoke",
+            );
+          return {
+            permissions,
+            ...(history_limit
+              ? {
+                  history: tasks(await client()).permissionLog(
+                    thread_id,
+                    history_limit,
+                  ),
+                }
+              : {}),
+          };
         }),
     );
     const decisionFields = {
@@ -233,6 +261,16 @@ export async function serveMcp(workspace?: string) {
             ...(step === "share" ? { chat: scope.chat } : {}),
           }
         : undefined;
+      const record = (value: string) => {
+        if (grant)
+          registry?.logPermission(
+            grant.thread,
+            grant.agent,
+            grant.label,
+            step,
+            value,
+          );
+      };
       const key = JSON.stringify([task, step, scope.thread]);
       const digest = createHash("sha256")
         .update(JSON.stringify([title, detail]))
@@ -240,7 +278,10 @@ export async function serveMcp(workspace?: string) {
       const now = Date.now();
       for (const [k, v] of prompts) if (v.expires <= now) prompts.delete(k);
       if (!approval_id && !decision) {
-        if (grant && grants.has(grant)) return;
+        if (grant && grants.has(grant)) {
+          record("remembered");
+          return;
+        }
         if (prompts.size >= 100)
           throw new InputError("Too many pending approvals.");
         const id = randomUUID();
@@ -272,10 +313,13 @@ export async function serveMcp(workspace?: string) {
       if (!prompt || !decision || prompt.id !== approval_id)
         throw new InputError("Missing, expired or invalid chat approval.");
       prompts.delete(key);
-      if (decision === "deny")
+      if (decision === "deny") {
+        record("deny");
         return { status: "declined", step, task_id: task };
+      }
       if (prompt.digest !== digest)
         throw new InputError("Preview changed. Request a new approval.");
+      record(decision);
       if (decision !== "approve") {
         if (!grant)
           throw new InputError("Thread ID required for remembered approval.");

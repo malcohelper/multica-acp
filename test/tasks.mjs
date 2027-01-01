@@ -203,3 +203,18 @@ test("a cancelled refresh cannot write a late response to the registry", async (
   });
   assert.equal(registry.list(list).tasks[0].checked_at, null);
 });
+
+test("permission metadata is limited to 200 decisions per thread and login", (t) => {
+  const a = new TaskRegistry({ c: config("audit") }),
+    b = new TaskRegistry({ c: config("other-audit") });
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+  for (let i = 0; i < 205; i++)
+    a.logPermission("thread", "agent", "tool" + i, "execute", "approve");
+  assert.equal(a.permissionLog("thread", 500).length, 200);
+  assert.equal(a.permissionLog("thread", 1)[0].label, "tool204");
+  assert.deepEqual(b.permissionLog("thread", 1), []);
+  assert.deepEqual(a.permissionLog("another", 1), []);
+});
