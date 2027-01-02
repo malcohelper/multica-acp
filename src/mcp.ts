@@ -1208,6 +1208,58 @@ export async function serveMcp(workspace?: string) {
   );
 
   server.registerTool(
+    "multica_doctor",
+    {
+      description:
+        "Check this MCP session's adapter version, approval mode and watch connection. Set check_cloud=true to test agent listing without messaging anyone. Omits credentials, paths, agent names and task data. Listing access does not prove invocation rights.",
+      inputSchema: { check_cloud: z.boolean().default(false) },
+      annotations: read,
+    },
+    ({ check_cloud }, { signal }) =>
+      run(async () => {
+        const session = {
+          version: VERSION,
+          read_only: readOnly,
+          t3_approval: readOnly
+            ? "disabled"
+            : chatApproval
+              ? "chat"
+              : supportsForms()
+                ? "mcp"
+                : "unavailable",
+          watch_connection: live?.status() ?? "idle",
+          watched_tasks: subscriptions.size,
+        };
+        if (!check_cloud) return { ...session, cloud: "not_checked" };
+        try {
+          const agents = await (await client()).agents(signal);
+          return {
+            ...session,
+            cloud: "reachable",
+            visible_agents: agents.length,
+          };
+        } catch (error) {
+          signal.throwIfAborted();
+          const status =
+            error instanceof MulticaError ? error.status : undefined;
+          const hint =
+            status === 401
+              ? "Check your Multica login and restart the MCP connection."
+              : status === 403
+                ? "Check workspace access and agent listing permissions."
+                : status === 429
+                  ? "Wait before retrying the Cloud check."
+                  : "Check the server address, connection, workspace and Multica login.";
+          return {
+            ...session,
+            cloud: "check_failed",
+            http_status: status,
+            hint,
+          };
+        }
+      }),
+  );
+  server.registerTool(
     "multica_list_agents",
     {
       description: "List visible agents in the configured Multica workspace.",
