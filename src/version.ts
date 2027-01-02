@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "0.16.0";
+export const VERSION = "1.0.0";
 
 const STARTUP_CWD = process.cwd();
 const SELF_FILE = fileURLToPath(import.meta.url);
