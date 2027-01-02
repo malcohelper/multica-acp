@@ -5,7 +5,9 @@ import {
   writeFileSync,
   renameSync,
   unlinkSync,
-  chmodSync,
+  openSync,
+  closeSync,
+  fchmodSync,
 } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -160,36 +162,49 @@ export function commitPatches({ edits }: PatchSet) {
     )
       fail("File changed (" + file.name + "). Share again.");
   }
-  const staged = edits.map((edit) => {
-    const tmp = edit.file.path + "." + randomUUID();
-    writeFileSync(tmp, edit.next, { flag: "wx", mode: 0o600 });
-    chmodSync(tmp, edit.file.mode);
-    return { edit, tmp };
-  });
+  const temporary = new Set<string>();
+  function stage(file: Snapshot, body: string) {
+    const tmp = file.path + "." + randomUUID();
+    const fd = openSync(tmp, "wx", 0o600);
+    temporary.add(tmp);
+    try {
+      writeFileSync(fd, body);
+      fchmodSync(fd, file.mode);
+    } finally {
+      closeSync(fd);
+    }
+    return tmp;
+  }
+  function install(tmp: string, file: Snapshot) {
+    renameSync(tmp, file.path);
+    temporary.delete(tmp);
+  }
   const committed: FilePatch[] = [];
   try {
+    const staged = edits.map((edit) => ({
+      edit,
+      tmp: stage(edit.file, edit.next),
+    }));
     for (const { edit, tmp } of staged) {
-      renameSync(tmp, edit.file.path);
+      install(tmp, edit.file);
       committed.push(edit);
     }
   } catch (e) {
-    for (const { tmp } of staged) {
+    for (const { file } of committed.reverse()) {
       try {
-        unlinkSync(tmp);
+        install(stage(file, file.body), file);
       } catch {
-        // already renamed or removed
-      }
-    }
-    for (const edit of committed.reverse()) {
-      try {
-        const restore = edit.file.path + "." + randomUUID();
-        writeFileSync(restore, edit.file.body, { flag: "wx", mode: 0o600 });
-        chmodSync(restore, edit.file.mode);
-        renameSync(restore, edit.file.path);
-      } catch {
-        // best-effort rollback
+        // Best-effort rollback. Preserve the original write error.
       }
     }
     throw e;
+  } finally {
+    for (const tmp of temporary) {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        // Cleanup must not hide the original error.
+      }
+    }
   }
 }

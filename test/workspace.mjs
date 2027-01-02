@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
+  readdirSync,
   rmSync,
   writeFileSync,
   symlinkSync,
@@ -129,4 +130,24 @@ test("multi-file snapshots enforce limits and commitPatches aborts atomically on
     readFileSync(join(dir, "b.ts"), "utf8"),
     "export const b = 20;\n",
   );
+});
+
+test("failed staging cleans earlier temporary files and preserves originals", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "patch-cleanup-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const names = ["a.txt", "b.txt"];
+  for (const name of names) writeFileSync(join(dir, name), "original");
+  const edits = snapshots(dir, names).map((file) => ({
+    file,
+    next: "updated",
+    diff: "",
+  }));
+  // Inject an error after the second temp file is opened, before either rename.
+  edits[1].next = null;
+  assert.throws(() => commitPatches({ edits, diff: "" }), {
+    code: "ERR_INVALID_ARG_TYPE",
+  });
+  assert.deepEqual(readdirSync(dir).sort(), names);
+  for (const name of names)
+    assert.equal(readFileSync(join(dir, name), "utf8"), "original");
 });
