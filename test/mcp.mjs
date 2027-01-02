@@ -772,9 +772,47 @@ test(
       (await call("t3_permissions", { thread_id, revoke: "all" })).permissions,
       [],
     );
+    const pendingRun = { ...run, task_id: "t8" };
+    const stale = await call("t3_request", pendingRun);
+    assert.equal(stale.status, "awaiting_chat_approval");
+    await call("t3_permissions", { thread_id, revoke: "execute" });
+    await call(
+      "t3_request",
+      {
+        ...pendingRun,
+        approval_id: stale.approval_id,
+        decision: "allow_thread",
+      },
+      true,
+    );
+    assert.deepEqual(
+      (await call("t3_permissions", { thread_id })).permissions,
+      [],
+    );
+    const freshRun = await call("t3_request", pendingRun);
+    assert.notEqual(freshRun.approval_id, stale.approval_id);
+    await call("t3_permissions", { thread_id: other, revoke: "all" });
+    await call("t3_permissions", { thread_id, revoke: "share" });
     assert.equal(
-      (await call("t3_request", { ...run, task_id: "t8" })).status,
-      "awaiting_chat_approval",
+      (
+        await call("t3_request", {
+          ...pendingRun,
+          approval_id: freshRun.approval_id,
+          decision: "deny",
+        })
+      ).status,
+      "declined",
+    );
+    const beforeAll = await call("t3_request", pendingRun);
+    await call("t3_permissions", { thread_id, revoke: "all" });
+    await call(
+      "t3_request",
+      {
+        ...pendingRun,
+        approval_id: beforeAll.approval_id,
+        decision: "approve",
+      },
+      true,
     );
     cwd = mkdtempSync(join(home, "repo-"));
     execFileSync("git", ["init", "-q"], { cwd });

@@ -126,7 +126,7 @@ In chat mode, unless a matching grant exists, both `multica_t3_request` and `mul
 
 - Execution grants apply to the same T3 thread, cloud agent, MCP server and tool, including calls with different arguments. Avoid remembering tools with broad file, shell or database access.
 - Sharing is a separate choice, restricted to the same destination chat as well. Remembering it sends future filtered results without another preview. These results may contain private data.
-- Ask the T3 agent to list or revoke thread permissions via `multica_t3_permissions`. Grants live only in the running MCP server and disappear on restart.
+- Ask the T3 agent to list or revoke thread permissions via `multica_t3_permissions`. Revoking a step also invalidates unanswered chat approvals for that step in this thread. Request a fresh preview to proceed. Revocation cannot undo a call already authorized or a report already sent. Grants live only in the running MCP server and disappear on restart.
 
 Chat mode trusts the host agent to supply the correct thread ID and relay the human decision accurately. The server cannot independently authenticate the person who responded. Use it only with a trusted agent. The host may retain previews in chat history. Default form mode requires MCP form elicitation and a positive approval response. Check `approval_supported` for form support.
 

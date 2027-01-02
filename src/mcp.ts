@@ -290,11 +290,21 @@ export async function serveMcp(workspace?: string) {
         "Current T3 thread UUID from the host only. Omit if unavailable.",
       );
     const grants = new Grants();
+    const prompts = new Map<
+      string,
+      {
+        id: string;
+        digest: string;
+        expires: number;
+        thread?: string;
+        step: Grant["step"];
+      }
+    >();
     server.registerTool(
       "multica_t3_permissions",
       {
         description:
-          "List remembered local tool permissions in this T3 thread. Set revoke to clear all or a single step. Cannot grant access.",
+          "List remembered local tool permissions in this T3 thread. Set revoke to clear remembered grants and pending chat approvals for all or a single step. Cannot grant access.",
         inputSchema: {
           thread_id: threadId,
           history_limit: z
@@ -313,7 +323,14 @@ export async function serveMcp(workspace?: string) {
       ({ thread_id, revoke, history_limit }) =>
         run(async () => {
           const permissions = grants.list(thread_id, revoke);
-          if (revoke)
+          if (revoke) {
+            for (const [key, prompt] of prompts) {
+              if (
+                prompt.thread === thread_id &&
+                (revoke === "all" || revoke === prompt.step)
+              )
+                prompts.delete(key);
+            }
             tasks(await client()).logPermission(
               thread_id,
               "*",
@@ -321,6 +338,7 @@ export async function serveMcp(workspace?: string) {
               revoke,
               "revoke",
             );
+          }
           return {
             permissions,
             ...(history_limit
@@ -341,10 +359,6 @@ export async function serveMcp(workspace?: string) {
         .enum(["approve", "allow_15m", "allow_1h", "allow_thread", "deny"])
         .optional(),
     };
-    const prompts = new Map<
-      string,
-      { id: string; digest: string; expires: number }
-    >();
     async function confirm(
       task: string,
       step: "execute" | "share",
@@ -393,7 +407,13 @@ export async function serveMcp(workspace?: string) {
         if (prompts.size >= 100)
           throw new InputError("Too many pending approvals.");
         const id = randomUUID();
-        prompts.set(key, { id, digest, expires: now + 300000 });
+        prompts.set(key, {
+          id,
+          digest,
+          expires: now + 300000,
+          thread: scope.thread,
+          step,
+        });
         return {
           status: "awaiting_chat_approval",
           step,
