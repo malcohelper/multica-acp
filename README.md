@@ -1,12 +1,18 @@
-# multica-acp · v0.16.0 preview
+# multica-acp · v1.0.0 preview
 
 [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
 
 Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
 
-### New in 0.16.0
+### New in 1.0.0
 
 This preview is pending publication. The npm install instructions below install the latest published release.
+
+- **Check your session.** Ask T3 to run `multica_doctor` to see the running version, approval mode and watch connection. If the version is stale, reconnect the MCP server. Set `check_cloud: true` to check agent visibility without sending a task.
+- **Revoke pending approvals.** Revoking execution or sharing in a T3 thread also invalidates unanswered prompts for that step. Previously authorized operations are unaffected.
+- **Recover from patch errors.** The adapter cleans up temporary files after a failed write. If a rename fails midway, rollback is best effort. Inspect your Git changes before retrying.
+
+### New in 0.16.0
 
 - **Task dashboard.** Ask T3 to show tracked tasks by agent and status with `multica_dashboard`. The summary uses local records. Check the unchecked count and refresh relevant groups before relying on current status.
 - **Token dashboard.** Ask T3 to use `multica_usage_dashboard` for a group, agent or source. Totals apply to the current page of up to 20 tasks. Follow `next_offset` for additional pages. Missing reports and lookup failures are marked separately. Cache reads and writes have their own counters.

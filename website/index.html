@@ -52,7 +52,7 @@
         <div class="intro">
           <a
             class="release"
-            href="https://github.com/malcohelper/multica-acp#new-in-0160"
+            href="https://github.com/malcohelper/multica-acp#new-in-100"
             ><span>v__ADAPTER_VERSION__</span> Preview ↗</a
           >
           <h1>Your Multica<br />agent in <em>T3 Code.</em></h1>
@@ -108,10 +108,10 @@
         </div>
         <div class="details-list">
           <article class="detail-card">
-            <div class="detail-meta"><b>01</b><span class="detail-tag">29 MCP TOOLS</span></div>
+            <div class="detail-meta"><b>01</b><span class="detail-tag">30 MCP TOOLS</span></div>
             <div class="detail-body">
-              <h3>Track tasks and token usage</h3>
-              <p>Ask T3 for a table of tracked tasks by agent and status. Compare reported token usage by model and agent, see cache reads and writes, and spot missing reports.</p>
+              <h3>Check your T3 connection</h3>
+              <p>Ask T3 to run <code>multica_doctor</code> to check the adapter version, approval mode and live connection. You can also check Cloud access without sending a task.</p>
               <div class="shell"><code>multica-acp mcp --workspace sit</code><button>Copy</button></div>
               <p>Replace <code>sit</code> with your workspace slug. In ACP Chat Mode, use <code>/mc:track</code> to share a task with the same local registry.</p>
             </div>
@@ -123,7 +123,7 @@
               <p>A cloud agent can request a tool your T3 agent already has, such as a Playwright snapshot. Review the arguments in chat, then review the text before T3 sends it back as a follow-up.</p>
               <div class="compare-grid">
                 <div class="compare-box"><h4>Allow once</h4><p>Approve once or allow for 15 minutes or an hour. Review execution and sharing separately. Inspect recent decisions in T3.</p></div>
-                <div class="compare-box is-accent"><h4>Always allow in this thread</h4><p>Remember calls to this tool from the same agent, even with new arguments. Remember sharing separately for the same cloud chat. Revoke either permission in T3.</p></div>
+                <div class="compare-box is-accent"><h4>Always allow in this thread</h4><p>Remember calls to this tool from the same agent, even with new arguments. Remember sharing separately for the same cloud chat. Revoking a permission also cancels pending prompts for that step in this thread.</p></div>
               </div>
               <p>Enable <code>MULTICA_APPROVAL=chat</code> for a trusted T3 agent. <a href="https://github.com/malcohelper/multica-acp#approve-in-t3-chat">Read the approval guide ↗</a></p>
             </div>
