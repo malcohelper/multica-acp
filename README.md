@@ -1,12 +1,10 @@
-# multica-acp · v1.0.0 preview
+# multica-acp · [v1.0.0](https://github.com/malcohelper/multica-acp/releases/tag/v1.0.0)
 
 [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
 
 Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
 
 ### New in 1.0.0
-
-This preview is pending publication. The npm install instructions below install the latest published release.
 
 - **Check your session.** Ask T3 to run `multica_doctor` to see the running version, approval mode and watch connection. If the version is stale, reconnect the MCP server. Set `check_cloud: true` to check agent visibility without sending a task.
 - **Revoke pending approvals.** Revoking execution or sharing in a T3 thread also invalidates unanswered prompts for that step. Previously authorized operations are unaffected.
