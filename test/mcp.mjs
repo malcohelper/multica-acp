@@ -17,7 +17,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "stdio MCP discovers twenty-nine tools, dispatches once and resumes with scoped state",
+  "stdio MCP discovers thirty tools, dispatches once and resumes with scoped state",
   { timeout: 20000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "mc-mcp-"));
@@ -273,7 +273,7 @@ test(
     }
     let client = await connect();
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 29);
+    assert.equal(tools.length, 30);
     assert.equal(
       tools.filter((tool) => !tool.annotations.readOnlyHint).length,
       11,
@@ -287,6 +287,14 @@ test(
       assert.doesNotMatch(JSON.stringify(res), /HIDDEN|WRONG/);
       return res.structuredContent;
     };
+    const localHealth = await call("doctor");
+    assert.equal(localHealth.cloud, "not_checked");
+    assert.equal(localHealth.watch_connection, "idle");
+    assert.equal(localHealth.t3_approval, "unavailable");
+    assert.equal(localHealth.version, client.getServerVersion().version);
+    const health = await call("doctor", { check_cloud: true });
+    assert.equal(health.visible_agents, 3);
+    assert.doesNotMatch(JSON.stringify(health), /fake|Demo|127\.0\.0\.1/);
     assert.equal((await call("list_agents")).agents.length, 3);
     await call("send_task", { agent: "Other", message: "no" }, true);
     await call("send_task", { agent: "missing", message: "no" }, true);
@@ -499,7 +507,8 @@ test(
     assert.equal(uncertain, 1);
     client = await connect("sit", "fake", true);
     const ro = (await client.listTools()).tools;
-    assert.equal(ro.length, 15);
+    assert.equal(ro.length, 16);
+    assert.equal((await call("doctor")).t3_approval, "disabled");
     assert.ok(ro.every((t) => t.annotations.readOnlyHint));
     await call("send_task", request, true);
     await call("download_artifact", { ...task, artifact_id: "f" }, true);
@@ -656,6 +665,7 @@ test(
     assert.equal(chats, 1);
     writeFileSync(join(home, "chat-approval"), "");
     client = await connect();
+    assert.equal((await call("doctor")).t3_approval, "chat");
     assert.equal((await call("local_checks")).t3_approval_mode, "chat");
     const req = { ...host, task_id: "t5" };
     const out = { ...report, task_id: "t5" };
@@ -960,6 +970,10 @@ test(
     await call("dispatch_group", confirmed, true);
     assert.equal(sends, 13);
     client = await connect("other");
+    const blocked = await call("doctor", { check_cloud: true });
+    assert.equal(blocked.cloud, "check_failed");
+    assert.equal(blocked.http_status, 403);
+    assert.match(blocked.hint, /workspace/);
     assert.deepEqual((await call("list_tasks")).tasks, []);
     assert.match(
       (await call("task_status", task, true)).error,

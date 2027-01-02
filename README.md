@@ -41,7 +41,7 @@ This preview is pending publication. The npm install instructions below install 
 
 ### MCP features
 
-- **29 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
+- **30 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
 - **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
 - **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
 - **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
@@ -69,6 +69,7 @@ Try asking the local agent to list visible agents. To delegate work, specify the
 | `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. Set `watch_follow_up: true` to monitor the new task alongside existing watches. Check `watch_status` for `watching`, `full`, `watch_changed` or `unavailable`. A monitoring failure does not undo delivery. Never resend an accepted report. |
 | `multica_local_checks` | List allowed local check names, working directory and host approval support. |
 | `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
+| `multica_doctor` | Check the running adapter version, read-only mode, T3 approval mode and watch connection locally. Set `check_cloud: true` to count visible agents without sending a message. Listing agents does not guarantee permission to invoke them. |
 | `multica_list_agents` | Lists exact agent names, IDs and availability. |
 | `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
 | `multica_dashboard` | Ask T3 for a table of cached task counts by agent and status. Filter by `agent_id`, `group_id` or `source`. Totals cover all matching tasks, with 20 agents per page. Active includes unknown tasks. Refresh with group or batch status first for current data. |
