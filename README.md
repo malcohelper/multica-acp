@@ -1,103 +1,86 @@
-# multica-acp · [v1.0.0](https://github.com/malcohelper/multica-acp/releases/tag/v1.0.0)
+# multica-acp
 
-[![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml)
+**Run Multica Cloud agents from T3 Code.** Chat with a remote agent directly, or keep your current T3 agent and ask it to coordinate work across the cloud and your local Git worktree.
 
-Use T3 Code to coordinate Multica Cloud agents and local tools. Pick a Multica agent directly through ACP, or keep your current T3 agent and give it access to Multica through MCP. Both use your existing Multica CLI login.
+[![Stable release](https://img.shields.io/badge/release-v1.0.0-f9632b)](https://github.com/malcohelper/multica-acp/releases/tag/v1.0.0) [![npm](https://img.shields.io/npm/v/multica-acp.svg)](https://www.npmjs.com/package/multica-acp) [![CI](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/malcohelper/multica-acp/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-336452)](https://github.com/malcohelper/multica-acp/blob/main/LICENSE)
 
-### New in 1.0.0
+[![Multica Cloud in T3 Code. Open the interactive guide.](https://raw.githubusercontent.com/malcohelper/multica-acp/main/overview.png)](https://malcohelper.github.io/multica-acp/)
 
-- **Check your session.** Ask T3 to run `multica_doctor` to see the running version, approval mode and watch connection. If the version is stale, reconnect the MCP server. Set `check_cloud: true` to check agent visibility without sending a task.
-- **Revoke pending approvals.** Revoking execution or sharing in a T3 thread also invalidates unanswered prompts for that step. Previously authorized operations are unaffected.
-- **Recover from patch errors.** The adapter cleans up temporary files after a failed write. If a rename fails midway, rollback is best effort. Inspect your Git changes before retrying.
+[Quick start](#quick-start) · [Try the approval demo](https://malcohelper.github.io/multica-acp/#cloud-local) · [30 MCP tools](#mcp-tool-reference) · [31 ACP commands](https://malcohelper.github.io/multica-acp/#commands) · [Permissions](#privacy-and-permissions) · [Troubleshooting](#troubleshooting)
 
-### New in 0.16.0
+## Quick start
 
-- **Task dashboard.** Ask T3 to show tracked tasks by agent and status with `multica_dashboard`. The summary uses local records. Check the unchecked count and refresh relevant groups before relying on current status.
-- **Token dashboard.** Ask T3 to use `multica_usage_dashboard` for a group, agent or source. Totals apply to the current page of up to 20 tasks. Follow `next_offset` for additional pages. Missing reports and lookup failures are marked separately. Cache reads and writes have their own counters.
+Use Node.js **22.13+** (24 recommended) and sign in with the Multica CLI. Both connections use the same login. Replace `sit` with a workspace slug or ID from the second command.
 
-### New in 0.15.0
+```sh
+npm install -g multica-acp
+multica-acp workspaces
+multica-acp doctor --workspace sit
+```
 
-- **Share a brief once.** Add up to 4,000 characters of `shared_context` to a group dispatch. Check the recipients and the complete messages before approving. The preview must fit within 24,000 characters across all recipients.
-- **Find files across agents.** Ask T3 to run `multica_group_artifacts` with the group ID. Browse completed tasks and choose a file by task ID and artifact ID. Downloading is a separate action.
+### Choose how T3 connects
 
-### New in 0.14.0
+| | MCP server | ACP provider |
+| --- | --- | --- |
+| Use when | You want your current T3 agent to delegate, compare results or use local tools | You want to select a Multica agent directly in the model picker |
+| Add in T3 | A stdio MCP server | **Settings → Providers → Add provider → Set up manually → Run a local command** |
+| Command | `multica-acp` | `multica-acp` |
+| Separate arguments | `mcp`, `--workspace`, `sit` | `serve`, `--workspace`, `sit` |
+| First check | Ask “Run `multica_doctor` with `check_cloud: true` and list visible agents.” | Pick a Multica agent and type `/mc:status` |
 
-1. **Dispatch work.** Give T3 two or three approved assignments for different agents. Use `multica_dispatch_group` with a shared group ID and a unique request ID per assignment. Each agent receives a separate chat. Check any `needs_review` result before retrying.
-2. **Track progress.** Ask T3 to run `multica_group_status` with the group ID. Each page covers up to 20 tracked tasks. Assignments without a confirmed task ID appear only in the dispatch response.
-3. **Compare replies.** Use `multica_group_results` to compare five tasks per page. Completed tasks include a filtered excerpt and an artifact count. No replies are forwarded to other agents.
+Omit `--workspace` and its value for the CLI default. T3 launches the command and communicates over standard input and output. Starting it in a terminal by hand leaves it waiting for a client.
 
-### New in 0.13.0
+<details>
+<summary>Copy a stdio configuration for clients that use mcpServers</summary>
 
-1. **Check the worktree.** Ask T3 to run `multica_workspace_context` and confirm the MCP process is in the intended project. Bind the tracked task with `multica_task_workspace`. Binding records the current branch and commit locally.
-2. **Share a file.** Select a relative path and ask for a preview with `multica_share_file`. Check the exact outgoing text for secrets. Approval sends it as a new task in the same Cloud chat.
-3. **Review changes.** Bind the task containing the completed reply to the intended worktree. Select the existing files to edit and use `multica_review_patch` on the fenced diff. Approve the generated local diff once, then check the working tree and run your tests. The adapter leaves staging and committing to you.
+```json
+{
+  "mcpServers": {
+    "multica": {
+      "command": "multica-acp",
+      "args": ["mcp", "--workspace", "sit"]
+    }
+  }
+}
+```
 
-### New in 0.12.0
+</details>
 
-- **Realtime monitoring** uses Cloud WebSocket signals to refresh tracked tasks. If the connection drops, polling continues. Use `multica_watch_events` with `wait_seconds: 20` to wait for the next change.
-- **Follow approved reports** by passing `watch_follow_up: true` to `multica_t3_report`. The report starts a new task in the same chat. Returning results to a tool call inside a running Cloud turn is not supported.
+**Optional read-only setup.** Set `MULTICA_MCP_READ_ONLY=1` for the MCP server. You get 16 tools for inspection. Sending messages and using the local bridge require a normal session.
 
-### New in 0.11.0
+**Before sharing data**, read [MCP permissions](#delivery-and-privacy) and [ACP privacy settings](#privacy-and-permissions). ACP recovery is on by default and can resend recent messages after chat deletion. Use `/mc:memory off` to opt out.
 
-- **Background monitoring** checks up to 20 tasks per MCP session. Ask T3 to watch your task IDs and show changes. Clients can receive MCP log notifications or read the event queue. A notification does not guarantee T3 will start a new turn.
-- **Timed approvals** let you allow execution and sharing separately for 15 minutes or an hour. The local log retains up to 200 decisions per thread and login. You can review the 100 most recent decisions.
-- **Workspace context** reports the local repository, branch and commit on request. Use the approved Git check for changes.
+## What you can do in 1.0
 
-### MCP features
+| In T3, try asking… | What happens |
+| --- | --- |
+| “Give the API and QA agents separate reviews of DEV-42. Show me the shared brief before sending.” | Dispatch two or three assignments in separate chats. Reuse a group ID to [compare results and artifacts](#mcp-tool-reference). |
+| “Watch these tasks and tell me which need local input.” | Follow up to 20 tasks over WebSocket with polling fallback. MCP notifications depend on the host and may not start a new T3 turn. |
+| “Let the QA agent request a browser snapshot. Ask me before running it and again before sharing.” | [Review both steps](#approve-in-t3-chat). The result starts a follow-up task in the original chat. It cannot resume a tool call inside an active cloud turn. |
+| “Show the changes proposed for src/app.ts before editing anything.” | [Check the worktree](#review-a-cloud-patch), inspect the generated diff and approve local edits once. |
+| “Break down task status and reported tokens by agent and model.” | Status comes from the local registry. Token reports cover up to 20 tasks per page and identify missing data. |
 
-- **30 MCP tools** let you delegate work, follow up in the same cloud chat, read issues, inspect events and download task artifacts.
-- **Shared task tracking** lets you recover work after a restart, refresh up to 20 tasks together and inspect token usage. Use `/mc:track` to include an ACP task.
-- **Local MCP access** lets a cloud agent request a tool already available to your T3 agent. Review the call and the outgoing result separately. The result returns in a follow-up task.
-- **[Always Allow in this thread](#approve-in-t3-chat)** remembers execution and sharing separately. Ask your agent to revoke either permission at any time.
+### Review a cloud patch
 
-[Interactive overview](https://malcohelper.github.io/multica-acp/#features) · [Feature details](https://malcohelper.github.io/multica-acp/#details) · [npm](https://www.npmjs.com/package/multica-acp) · [Releases](https://github.com/malcohelper/multica-acp/releases) · [Privacy](#privacy-and-permissions)
+1. Ask T3 for `multica_workspace_context`. Verify the MCP working directory matches your project, then bind the tracked task with `multica_task_workspace`.
+2. Choose one file relative to the Git root. Inspect the filtered preview from `multica_share_file` before approving. Ask the cloud agent to reply with a fenced unified diff.
+3. Bind the **new task containing the reply**. Select up to eight existing files and use `multica_review_patch`. Review the exact changes before approving. Check `git diff` and run your tests. The adapter leaves staging and committing to you.
 
-[![A retro computer introducing the Multica adapter for T3 Code](https://raw.githubusercontent.com/malcohelper/multica-acp/main/overview.png)](https://malcohelper.github.io/multica-acp/)
+For ACP chat, use the [file, review and apply commands](#try-a-code-change).
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| An upgrade is missing in T3 | Run `multica-acp --version` and compare with `multica_doctor` in MCP or `/mc:status` in ACP. Reconnect the provider or MCP server to load the installed version. |
+| The agent list is empty or access fails | Check `multica-acp workspaces` and `multica-acp doctor --workspace sit`. Confirm the desktop app can find the executable. Listing an agent does not guarantee invocation rights. |
+| A task appears stuck after Stop | Use `/mc:resume` in ACP or `multica_resume_task` in MCP. Stopping a local wait can leave the cloud job running. Check the remote chat before resending. |
+| No approval prompt appears | Check `multica_doctor` for read-only mode and host form support. [Chat approvals](#approve-in-t3-chat) require a trusted host. |
+| A patch fails midway | Inspect `git diff` before retrying. Files are checked before writing. Rollback after a failed rename is best effort. |
 
 ## Use Multica tools from a local agent
 
-Choose the stdio MCP server to keep the current T3 provider and call a Multica agent as a tool. Direct ACP chat still uses `serve`. Both modes use the existing Multica CLI login. The MCP process opens no HTTP listener.
-
-```sh
-multica-acp mcp --workspace sit
-```
-
-In the MCP client, set the command to the installed `multica-acp` executable and supply `mcp`, `--workspace`, `sit` as separate arguments. Substitute your workspace slug or ID. Omit the flag to use the CLI default. A command launched manually waits for MCP requests on stdin. Restart the server after changing your login.
-
-Try asking the local agent to list visible agents. To delegate work, specify the agent and the exact text you authorize. For example, ask it to send “Summarize the remaining work for DEV-42” to your chosen agent with `group_id` set to `DEV-42` and a fresh `request_id`. In a later thread, ask it to list tasks for `DEV-42`, refresh their status and summarize completed replies. Checking progress leaves the cloud conversation unchanged.
-
-| Tool | Arguments and behavior |
-| --- | --- |
-| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `history_limit` to an integer from 1 to 100 to include recent decisions, newest first. Set `revoke` to `execute`, `share` or `all` to clear them. |
-| `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
-| `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. Set `watch_follow_up: true` to monitor the new task alongside existing watches. Check `watch_status` for `watching`, `full`, `watch_changed` or `unavailable`. A monitoring failure does not undo delivery. Never resend an accepted report. |
-| `multica_local_checks` | List allowed local check names, working directory and host approval support. |
-| `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
-| `multica_doctor` | Check the running adapter version, read-only mode, T3 approval mode and watch connection locally. Set `check_cloud: true` to count visible agents without sending a message. Listing agents does not guarantee permission to invoke them. |
-| `multica_list_agents` | Lists exact agent names, IDs and availability. |
-| `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
-| `multica_dashboard` | Ask T3 for a table of cached task counts by agent and status. Filter by `agent_id`, `group_id` or `source`. Totals cover all matching tasks, with 20 agents per page. Active includes unknown tasks. Refresh with group or batch status first for current data. |
-| `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
-| `multica_watch_tasks` | Replace the session watch with up to 20 tracked IDs in `task_ids`. Pass `[]` to stop. Refresh on WebSocket signals with a 15-second polling fallback and backoff on errors. Watching ends at completion, failure or disconnect. |
-| `multica_watch_events` | Read up to 200 recent status events. Pass the last cursor as `after`. Optional `wait_seconds` ranges from 0 (default) to 20. An empty result does not imply completion. Refresh if `missed` is true. A `local_request` flag is a suggestion only. Inspect with `multica_task_result` and follow the approval flow. |
-| `multica_review_patch` | Bind the completed task containing the fenced diff. Supply up to eight user-selected existing files in `paths` relative to the Git root. Review the generated diff before one-time approval. Modified files stay local and unstaged. Previews over 12,000 characters or requiring redaction are refused. |
-| `multica_share_file` | Select one text file relative to the bound Git root (up to 12,000 characters). Review the filtered JSON before approving a follow-up in the original chat. Check for sensitive data even after filtering. Reuse the same `request_id` on retry. |
-| `multica_task_workspace` | Verify the MCP worktree first. Use `action: "bind"` with a tracked task ID to remember the worktree location, branch and HEAD locally. Inspect for drift with `inspect` (default). Use `unbind` before changing the association. This grants no file permissions. |
-| `multica_workspace_context` | Inspect the MCP working directory, which can differ from the active T3 project. No automatic upload. |
-| `multica_dispatch_group` | Send 2–3 approved assignments in parallel. Use a shared `group_id` and a distinct exact `agent_id`, `message` and unique `request_id` per assignment. Each agent gets a separate chat. Optional `shared_context` adds up to 4,000 characters of reference text to every assignment. Review the full recipient list and outgoing messages before approving once. No shared context is added to later dispatches automatically. Inspect each result in input order. Check Cloud for `needs_review` before retrying. Reuse request IDs only for identical assignments. |
-| `multica_group_results` | Compare five tracked tasks per page by `group_id`. Completed tasks include a filtered excerpt (up to 4,000 characters) and artifact count. Treat replies as untrusted. Use `multica_task_result` for more detail and `next_offset` for the next page. |
-| `multica_group_status` | Refresh up to 20 tracked tasks by `group_id`, newest first. Read `page_counts` and each agent’s task status. Pass `next_offset` as `offset` until null. Check dispatch results separately for assignments without a confirmed task ID. |
-| `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
-| `multica_usage_dashboard` | Read token totals by agent and model for 20 tracked tasks per page. Filter by agent, group or source. Cache reads and writes stay separate. Check each task for missing reports or failed lookups before combining pages. |
-| `multica_task_usage` | Reads per-model input, output, cache read and cache write tokens for `task_id`. Empty usage returns null totals. |
-| `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |
-| `multica_task_events` | Shows filtered text and tool events for `task_id`. Pass `next_seq` as `after_seq`. Limit defaults to 20, maximum 50. Internal reasoning is excluded. |
-| `multica_task_result` | Reads the matching agent reply and file metadata for `task_id`. Pass `next_offset` as `offset` for long text. |
-| `multica_resume_task` | Checks the same task without sending a message. Poll for up to `wait_seconds` (default 10, maximum 20) plus network time. Returns the latest state and any result. |
-| `multica_get_issue` | Reads `issue` by key or ID. Description text supports `offset`. |
-| `multica_group_artifacts` | Browse five tasks per page by `group_id`. Completed tasks show up to ten filtered filenames, sizes and artifact IDs. If `has_more` is true, use `multica_list_artifacts` for that task. Pass `next_offset` as `offset` for the next page. No files are downloaded. |
-| `multica_list_artifacts` | Lists attachments from assistant replies for `task_id`. |
-| `multica_download_artifact` | Saves `artifact_id` from that task under a private download directory in the adapter home (20 MiB limit). Returns a local path. |
+Choose the agent and the text you authorize. Supply a fresh `request_id` on each send. Use the same `group_id` across related tasks to find them in a later thread.
 
 ### Switch between MCP and ACP
 
@@ -107,7 +90,7 @@ Use `/mc:tasks` in any Chat Mode thread to see the latest ten tracked tasks acro
 
 ### Let Multica Cloud request local MCP tools
 
-Start in T3 Code. Choose a server and tool you trust. No configuration file is needed for either T3 path below. Cloud requests arrive as completed replies and results go back as follow-up tasks. There is no background listener or remote shell.
+Start in T3 Code. Choose a server and tool you trust. No configuration file is needed for either T3 path below. Cloud requests arrive as completed replies and results go back as follow-up tasks. The cloud agent cannot open a connection to your machine.
 
 #### Use the live tools of your T3 agent
 
@@ -125,9 +108,9 @@ MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}
 
 For host-mediated calls, set `MULTICA_APPROVAL=chat` or create an empty file named `chat-approval` under `MULTICA_ACP_HOME` (normally `~/.multica-acp`). Restart the agent session and check that `multica_local_checks` returns `t3_approval_mode: "chat"`. Remove the file and unset the variable to restore the default MCP form mode. The separate ACP permission flow and standalone local checks keep their existing approval mechanisms.
 
-In chat mode, unless a matching grant exists, both `multica_t3_request` and `multica_t3_report` first return `awaiting_chat_approval`. The T3 agent must show the full preview, ask the user in chat and wait for an explicit answer. It then repeats the identical call with the returned `approval_id` and `decision` set to `approve`, `allow_thread` (when offered) or `deny`. Each step has a separate single-use ID valid for five minutes on the current MCP connection. A changed preview requires a new decision. Only invoke the host tool after `awaiting_host_execution`. Only an accepted report creates a cloud follow-up.
+In MCP chat approval mode, unless a matching grant exists, both `multica_t3_request` and `multica_t3_report` first return `awaiting_chat_approval`. The T3 agent must show the full preview, ask the user in chat and wait for an explicit answer. It then repeats the identical call with the returned `approval_id` and `decision` set to `approve`, `allow_15m`, `allow_1h`, `allow_thread` or `deny` as offered. Each step has a separate single-use ID valid for five minutes on the current MCP connection. A changed preview requires a new decision. Only invoke the host tool after `awaiting_host_execution`. Only an accepted report creates a cloud follow-up.
 
-**Always allow in this thread.** Pass the current T3 thread UUID as `thread_id` on every request and report. Obtain it from trusted host context only. Omit it when unavailable to require a one-time decision. The agent should offer three choices when a thread ID is present. Allow once approves just the preview. Always allow remembers the selected step. Deny stops it.
+**Always allow in this thread.** Pass the current T3 thread UUID as `thread_id` on every request and report. Obtain it from trusted host context only. Omit it when unavailable to require a one-time decision. Offer only the returned choices. With a trusted thread ID these include Allow once, 15 minutes, 1 hour, Always allow in this thread and Deny.
 
 - Execution grants apply to the same T3 thread, cloud agent, MCP server and tool, including calls with different arguments. Avoid remembering tools with broad file, shell or database access.
 - Sharing is a separate choice, restricted to the same destination chat as well. Remembering it sends future filtered results without another preview. These results may contain private data.
@@ -135,15 +118,21 @@ In chat mode, unless a matching grant exists, both `multica_t3_request` and `mul
 
 Chat mode trusts the host agent to supply the correct thread ID and relay the human decision accurately. The server cannot independently authenticate the person who responded. Use it only with a trusted agent. The host may retain previews in chat history. Default form mode requires MCP form elicitation and a positive approval response. Check `approval_supported` for form support.
 
-#### Verify both approvals from a terminal
+<details>
+<summary>Verify both approvals from a terminal</summary>
+
 
 If the host still has an older tool catalog, run the interactive client from a built checkout with `node scripts/t3-approval.mjs WORKSPACE TASK_ID SERVER TOOL`. An optional final argument selects an installed CLI. With default MCP form mode enabled, the script opens a dedicated MCP connection and asks for execution approval. Inspect the requested arguments and invoke the approved tool once in T3. Paste only the single line of text you want reviewed. Leave it blank to cancel. The second prompt shows the destination and filtered report. Only an explicit `YES` sends it. The script does not execute the host tool. A claimed execution cannot be replayed after a disconnect. Terminal history and scrollback may contain sensitive data.
+
+</details>
 
 #### Use an ACP session in T3
 
 Run `/mc:expose` in Chat Mode to see eligible stdio servers passed by the client. Use `/mc:expose browser on` to enable one after approval, then `/mc:local browser` to discover tools or `/mc:bridge TASK_ID` to process a request. Use `/mc:expose browser off` to revoke session access. Servers start disabled after load or resume. Server arguments and environment values stay in process memory and are omitted from approval previews. ACP starts a fresh process per call using the supplied launch configuration. The original browser session may differ. If the client supplies no servers, use the live T3 agent path or a standalone configuration.
 
-#### Optional standalone server configuration
+<details>
+<summary>Optional standalone server configuration</summary>
+
 
 Create `~/.multica-acp/local-checks.json` (or use the directory set by `MULTICA_ACP_HOME`). Copy the launch details for trusted local servers. The example paths are placeholders.
 
@@ -168,12 +157,14 @@ Only servers named in `expose` are visible. Add `containers` to expose the secon
 
 Standalone profiles start their own stdio process for each call. Existing T3 sessions, credentials and browser state are not automatically imported. Use a trusted local wrapper when the server needs additional environment configuration. Avoid secrets in command arguments. Protect the file with mode 600. Servers run with your local privileges and can have side effects even during startup. Restrict access to Docker, VPS accounts, browser profiles and sensitive files.
 
+</details>
+
 #### Run a cloud-requested tool
 
 1. Use `/mc:local` to list checks. Use `/mc:local browser` to discover tools and input schemas. Add a tracked task ID as in `/mc:local browser TASK_ID` to offer the catalog to that agent. For a direct ACP chat, use `/mc:track` first. To continue a long list, put `{"cursor":"10"}` on the next line using the returned `next_cursor`.
 2. The agent replies with a single request such as `MULTICA_LOCAL_CHECK {"name":"browser","tool":"browser_snapshot","arguments":{}}`. It can also request discovery via `MULTICA_LOCAL_CHECK browser` or the built-in Git check via `MULTICA_LOCAL_CHECK git-status`.
 3. Use `/mc:bridge REQUEST_TASK_ID` with the ID of the task containing that reply. Review the local invocation and then the proposed report. Only the originating agent and chat can receive it. The returned follow-up task ID lets you read the answer or handle the next request. The bridge claims a request once execution is approved, even if execution fails or sharing is declined. Ask for a new request if needed.
-4. MCP hosts can use `multica_local_checks`, then `multica_local_check` with `name` and optional `task_id` to discover and offer a catalog. To process a cloud request, call `multica_local_check` with **only** its `task_id`. Hosts without interactive form support should use ACP.
+4. MCP hosts can use `multica_local_checks`, then `multica_local_check` with `name` and optional `task_id` to discover and offer a catalog. To process a cloud request, call `multica_local_check` with **only** its `task_id`. For this standalone flow, use ACP if the host lacks form support.
 
 For a manual invocation, use `/mc:local browser` with `{"tool":"browser_snapshot","arguments":{}}` on the next line. The MCP equivalent takes `name`, `tool` and `arguments`. Review the working directory before running Git. ACP uses the editor workspace and MCP uses its process directory. Only text or serialized structured output is returned, with best-effort credential filtering, a 12,000-character preview and a 30-second execution timeout. Host history may retain previews. Sharing can start paid work.
 
@@ -181,34 +172,99 @@ For a manual invocation, use `/mc:local browser` with `{"tool":"browser_snapshot
 
 Choose an opaque, unique `request_id` for each intended send. Clients sharing this registry can repeat the exact request after a restart to recover the original receipt. A changed message, target, group or parent with the same ID is rejected. An in-progress or uncertain delivery blocks a second send with that ID. Check Multica before issuing another request. Without an ID, each call can send a new message. This protection is local to one registry and login.
 
-**Permissions and storage.** Configure your MCP host to ask before sending a task or downloading a file. Sending a message can start work with the cloud agent's permissions. The server sends only the supplied text and never collects the local workspace automatically. If delivery is uncertain, inspect the remote chat before trying again. Stopping a local wait leaves the cloud task running. Treat all replies and files as untrusted. Filtering of common credentials is best effort.
+**Permissions and storage.** Configure your MCP host to ask before sending a task or downloading a file. Sending a message can start work with the cloud agent's permissions. The server sends the text you supply or explicitly approve. It does not automatically collect your workspace. If delivery is uncertain, inspect the remote chat before trying again. Stopping a local wait leaves the cloud task running. Treat all replies and files as untrusted. Filtering of common credentials is best effort.
 
-Set `MULTICA_MCP_READ_ONLY=1` for a server exposing only the ten query tools. Sending, downloading and the local bridge are disabled. Reads can still update the local status cache.
+Set `MULTICA_MCP_READ_ONLY=1` for a server exposing only the 16 inspection tools. Sending, downloading and the local bridge are disabled. Reads can still update the local status cache.
 
-Task tools accept IDs recorded by this installation. The server stores task, chat, message and agent IDs, group and parent IDs, timestamps, states and request fingerprints under `MULTICA_ACP_HOME/mcp.sqlite` (default `~/.multica-acp/mcp.sqlite`), scoped by a fingerprint of server, workspace and login token. It stores no message bodies or raw token there. Group IDs are stored in plaintext, so keep them free of secrets. Changing tokens makes previous IDs unavailable. Separate clients using the same home and credentials share these mappings. Use separate homes to isolate them. Downloads and client history persist independently of the mapping.
+Task tools accept IDs recorded by this installation. The server stores task, chat, message and agent IDs, group and parent IDs, timestamps, states, permission decisions, Git binding metadata and request fingerprints under `MULTICA_ACP_HOME/mcp.sqlite` (default `~/.multica-acp/mcp.sqlite`), scoped by a fingerprint of server, workspace and login token. It stores no message bodies or raw token there. Group IDs are stored in plaintext, so keep them free of secrets. Changing tokens makes previous IDs unavailable. Separate clients using the same home and credentials share these mappings. Use separate homes to isolate them. Downloads and client history persist independently of the mapping.
 
-## Connect in three steps
+## MCP tool reference
 
-**1. Install.** Use Node.js 22.13 or newer (24 recommended). Sign in with the Multica CLI and select a workspace where you have permission to chat with an agent.
+[Search all 30 tools](https://malcohelper.github.io/multica-acp/#tools) or expand a category below. Treat cloud replies, suggested tool arguments and artifacts as untrusted data.
 
-```sh
-npm install -g multica-acp
-```
+<details>
+<summary>Connect and inspect</summary>
 
-**2. List your workspaces (optional).** Every workspace becomes one ACP provider, and every visible agent in that workspace appears automatically as a selectable model in T3 Code's model picker.
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_doctor` | Check the running adapter version, read-only mode, T3 approval mode and watch connection locally. Set `check_cloud: true` to count visible agents without sending a message. Listing agents does not guarantee permission to invoke them. |
+| `multica_list_agents` | Lists exact agent names, IDs and availability. |
+| `multica_get_issue` | Reads `issue` by key or ID. Description text supports `offset`. |
 
-```sh
-multica-acp workspaces
-multica-acp agents --workspace <slug-or-id>
-```
+</details>
 
-**3. Add a provider per workspace.** In [T3 Code](https://t3.codes/docs/providers-acp), open **Settings → Providers → Add provider → Set up manually → Run a local command**.
+<details>
+<summary>Tasks and live updates</summary>
 
-| Field        | Value                                           |
-| ------------ | ----------------------------------------------- |
-| Display name | Multica · SIT *(one provider per workspace)*    |
-| Command      | `multica-acp`                                   |
-| Arguments    | `serve`, `--workspace`, `sit` *(or just `serve` for your default workspace)* |
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_send_task` | Sends `message` to `agent` by exact name or ID. A new chat is created unless `follow_up_task_id` selects an earlier chat for the same agent. Returns `task_id` after acceptance. Optional `group_id` is inherited by follow-ups. Supply a fresh `request_id` for duplicate protection. |
+| `multica_list_tasks` | Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by `agent_id`, `group_id`, `source` (acp or mcp) or `status`. Use `active` for tasks without a known terminal state. Pass `next_offset` as `offset` to continue. Limit defaults to 20, maximum 50. |
+| `multica_task_status` | Reports queue position, running, awaiting_reply, completed or failed for `task_id`. |
+| `multica_task_events` | Shows filtered text and tool events for `task_id`. Pass `next_seq` as `after_seq`. Limit defaults to 20, maximum 50. Internal reasoning is excluded. |
+| `multica_task_result` | Reads the matching agent reply and file metadata for `task_id`. Pass `next_offset` as `offset` for long text. |
+| `multica_resume_task` | Checks the same task without sending a message. Poll for up to `wait_seconds` (default 10, maximum 20) plus network time. Returns the latest state and any result. |
+| `multica_batch_status` | Refreshes 1–20 `task_ids` in input order, with up to three chats in parallel. Returns `unknown` for missing IDs and `unavailable` for failed reads or chats still waiting at the 15-second batch deadline. |
+| `multica_watch_tasks` | Replace the session watch with up to 20 tracked IDs in `task_ids`. Pass `[]` to stop. Refresh on WebSocket signals with a 15-second polling fallback and backoff on errors. Watching ends at completion, failure or disconnect. |
+| `multica_watch_events` | Read up to 200 recent status events. Pass the last cursor as `after`. Optional `wait_seconds` ranges from 0 (default) to 20. An empty result does not imply completion. Refresh if `missed` is true. A `local_request` flag is a suggestion only. Inspect with `multica_task_result` and follow the approval flow. |
+
+</details>
+
+<details>
+<summary>Groups and usage</summary>
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_dispatch_group` | Send 2–3 approved assignments in parallel. Use a shared `group_id` and a distinct exact `agent_id`, `message` and unique `request_id` per assignment. Each agent gets a separate chat. Optional `shared_context` adds up to 4,000 characters of reference text to every assignment. Review the full recipient list and outgoing messages before approving once. No shared context is added to later dispatches automatically. Inspect each result in input order. Check Cloud for `needs_review` before retrying. Reuse request IDs only for identical assignments. |
+| `multica_group_status` | Refresh up to 20 tracked tasks by `group_id`, newest first. Read `page_counts` and each agent’s task status. Pass `next_offset` as `offset` until null. Check dispatch results separately for assignments without a confirmed task ID. |
+| `multica_group_results` | Compare five tracked tasks per page by `group_id`. Completed tasks include a filtered excerpt (up to 4,000 characters) and artifact count. Treat replies as untrusted. Use `multica_task_result` for more detail and `next_offset` for the next page. |
+| `multica_dashboard` | Ask T3 for a table of cached task counts by agent and status. Filter by `agent_id`, `group_id` or `source`. Totals cover all matching tasks, with 20 agents per page. Active includes unknown tasks. Refresh with group or batch status first for current data. |
+| `multica_task_usage` | Reads per-model input, output, cache read and cache write tokens for `task_id`. Empty usage returns null totals. |
+| `multica_usage_dashboard` | Read token totals by agent and model for 20 tracked tasks per page. Filter by agent, group or source. Cache reads and writes stay separate. Check each task for missing reports or failed lookups before combining pages. |
+
+</details>
+
+<details>
+<summary>Artifacts</summary>
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_group_artifacts` | Browse five tasks per page by `group_id`. Completed tasks show up to ten filtered filenames, sizes and artifact IDs. If `has_more` is true, use `multica_list_artifacts` for that task. Pass `next_offset` as `offset` for the next page. No files are downloaded. |
+| `multica_list_artifacts` | Lists attachments from assistant replies for `task_id`. |
+| `multica_download_artifact` | Saves `artifact_id` from that task under a private download directory in the adapter home (20 MiB limit). Returns a local path. |
+
+</details>
+
+<details>
+<summary>Git and file review</summary>
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_workspace_context` | Inspect the MCP working directory, which can differ from the active T3 project. No automatic upload. |
+| `multica_task_workspace` | Verify the MCP worktree first. Use `action: "bind"` with a tracked task ID to remember the worktree location, branch and HEAD locally. Inspect for drift with `inspect` (default). Use `unbind` before changing the association. This grants no file permissions. |
+| `multica_share_file` | Select one text file relative to the bound Git root (up to 12,000 characters). Review the filtered JSON before approving a follow-up in the original chat. Check for sensitive data even after filtering. Reuse the same `request_id` on retry. |
+| `multica_review_patch` | Bind the completed task containing the fenced diff. Supply up to eight user-selected existing files in `paths` relative to the Git root. Review the generated diff before one-time approval. Modified files stay local and unstaged. Previews over 12,000 characters or requiring redaction are refused. |
+
+</details>
+
+<details>
+<summary>Local tools and approvals</summary>
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `multica_t3_permissions` | Inspect remembered grants for `thread_id`. Set `history_limit` to an integer from 1 to 100 to include recent decisions, newest first. Set `revoke` to `execute`, `share` or `all` to clear them. |
+| `multica_t3_request` | Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent. |
+| `multica_t3_report` | Preview the host-provided tool result and approve a follow-up in the original chat. Set `watch_follow_up: true` to monitor the new task alongside existing watches. Check `watch_status` for `watching`, `full`, `watch_changed` or `unavailable`. A monitoring failure does not undo delivery. Never resend an accepted report. |
+| `multica_local_checks` | List allowed local check names, working directory and host approval support. |
+| `multica_local_check` | Run a named check after interactive approval. Optional `task_id` offers a separately approved follow-up. |
+
+</details>
+
+<a id="connect-in-three-steps"></a>
+
+## Direct ACP chat
+
+Add one provider per workspace using the [quick start](#quick-start). The [command finder](https://malcohelper.github.io/multica-acp/#commands) covers 26 Chat Mode commands and 13 Issue Mode commands, with 31 distinct names across both modes.
 
 Start a thread with your Multica workspace provider, pick any agent from T3's model selector, and type `/mc` to browse native slash command suggestions (with descriptions and argument hints, such as `/mc:status`, `/mc:issue`, `/mc:handoff`, `/mc:sync`, `/mc:file`). The slash command list updates automatically when switching between Chat Mode and Issue Mode. Press Enter on `/mc` to refresh suggestions and display the current command reference. Commands emit ACP execution events with the command name only, so clients can show progress and completion or failure without exposing arguments. Then type a regular message to chat.
 
@@ -237,7 +293,7 @@ Messages added in the **same Multica chat** appear as labeled excerpts on the ne
 | `mc: files` | Preview recent attachments and open saved copies |
 | `mc: download ID` | Request approval to download one attachment from this chat (20 MiB maximum) |
 
-In 0.9.0, ordinary follow-ups reuse the final history response to sync unseen messages and late files. Web updates can therefore appear after the agent reply. Use `/mc:sync` to check immediately. A pending turn still triggers a catch-up before sending. The adapter keeps a bounded set of delivery IDs for the current chat and falls back to SQLite on misses.
+Ordinary follow-ups reuse the final history response to sync unseen messages and late files. Web updates can therefore appear after the agent reply. Use `/mc:sync` to check immediately. A pending turn still triggers a catch-up before sending. The adapter keeps a bounded set of delivery IDs for the current chat and falls back to SQLite on misses.
 
 Chat and issue runs save progress after each batch of 20 delivered events, at poll boundaries and on a graceful Stop. A hard process exit may replay up to 19 events. With memory enabled, interrupted runs without open tools can resume from the saved position using a temporary text prefix in RAM (up to eight sessions, 128 KiB each, ten minutes). A restart, missing prefix or open tool triggers reconstruction from available remote events. The checkpoint adds no text or tool output to SQLite. Issue Mode groups streaming notifications over 250 ms, wakes immediately on completion and polls as a fallback.
 
@@ -300,7 +356,9 @@ The adapter wakes via WebSocket (with polling fallback) and tracks issue runs fo
 
 If the POST response was lost, check the issue first. Resending the same prompt while the post is unconfirmed reuses its idempotency key. A new session or a detached turn cannot recover that key. Automatic retries of failed executions, attachment uploads and forwarding local context are disabled. Use a new explicit prompt for further work after a terminal result.
 
-### Legacy Chat Mode
+<a id="legacy-chat-mode"></a>
+
+### Chat Mode commands
 
 `mc: link` still saves a local reference only. Use `mc: post` for a single approved issue comment. Normal chat prompts continue to use Multica Chat.
 
@@ -322,7 +380,7 @@ Send each command separately. The equivalent slash syntax also works, for exampl
 | `mc: context clear`               | Remove all pinned context files for this session                                                             |
 | `mc: file [PATH...]`              | Request approval to share the specified files (or all pinned context files)                                  |
 | `mc: review`                      | Preview the pending unified diff across all changed files                                                    |
-| `mc: apply`                       | Request approval and apply the pending patch set atomically                                                  |
+| `mc: apply`                       | Request approval and apply the pending patch set after checking every target                                                  |
 | `mc: link DEV-42`                 | Associate this thread with an existing issue key or UUID                                                     |
 | `mc: post Check the failing test` | Request approval to post a comment mentioning the agent                                                      |
 | `mc: runs`                        | Issue status, up to ten runs, aggregate tokens and unreported run count                                      |
@@ -332,7 +390,9 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 
 ## Privacy and permissions
 
-- Each ACP session creates a [Multica chat](https://multica.ai/docs/chat). Prompts, editor-supplied text and approved file contents go to Multica. The agent uses its existing remote permissions.
+The following file limits and memory settings apply to ACP. For MCP, see [delivery and privacy](#delivery-and-privacy).
+
+- Each ACP Chat Mode session uses a [Multica chat](https://multica.ai/docs/chat). Prompts, editor-supplied text and approved file contents go to Multica. The agent uses its existing remote permissions.
 - Use supervised mode for manual approval. Client auto-approval settings may accept requests to share files, apply edits or post comments.
 - Share existing UTF-8 files up to 64 KiB each (at most 8 files and 192 KiB combined per share). Hidden paths, symlinks, hardlinks and common key files are blocked. Check for secrets yourself. The adapter does not upload your repository automatically. Approved local checks run Git or a configured stdio MCP server.
 - Edits require fenced unified diff(s) targeting only the shared files (no rename, create or delete). Pending edits expire on the next chat send or provider restart. Replacing a file may lose extended attributes.
@@ -352,9 +412,11 @@ The adapter connects to Multica's `/ws` endpoint (first-message PAT auth with ta
 | `MULTICA_ACP_KEEP_CLIENT_ENVELOPE=1`                        | Forward T3 Code's outer `<t3_code_instructions>` / `<runtime_info>` / `<pull_request_linking>` wrapper verbatim instead of stripping it       |
 | `MULTICA_ACP_AUTO_IMAGES=0`                                   | Disable automatic local caching and inline preview of verified raster image attachments on Issue Mode agent replies                           |
 
-Never put credentials in command arguments. Run setup again after switching workspaces. SQLite stores local session mappings, pinned context paths, issue links and last task IDs. Loading replays remote history. Resuming reconnects without replay. Both need server access.
+Never put credentials in command arguments. Reconnect after switching workspaces. SQLite stores local session mappings, pinned context paths, issue links and last task IDs. Loading replays remote history. Resuming reconnects without replay. Both need server access.
 
 T3 delegates can send standalone `mc:` or `/mc` commands. The adapter recognizes the T3 sender header for command routing and preserves it on ordinary chat messages. Existing permission checks still apply.
+
+</details>
 
 ### Recover after deleting a Multica chat
 
@@ -366,9 +428,9 @@ The next message to the replacement chat carries this context once. Loading or r
 
 Deleting a remote message does not clear cached snapshots. To clear all adapter data, close the provider and remove its data directory. This loses session mappings. The editor and Multica may retain separate copies.
 
-</details>
-
 ## Development
+
+The homepage builds its MCP catalog from the grouped tables in this README and its ACP reference from `src/commands.ts`. Keep the tables in sync with the tools exposed by `src/mcp.ts`. Rebuild `docs/` when either reference changes.
 
 ```sh
 npm ci
@@ -378,7 +440,16 @@ npm pack
 
 Tests run against loopback HTTP and WebSocket mocks. The adapter targets Multica 0.17.3 HTTP and `/ws` routes. Server upgrades may change these routes.
 
-The [homepage](https://malcohelper.github.io/multica-acp/) uses Three.js, Remotion Player and Motion. Run `cd website && npm ci && npm run build` and commit the generated `docs/` directory for GitHub Pages. Run `node check.mjs` from that directory with `CHROME_PATH` set to a Chromium executable and `OUT` set to a screenshot directory.
+To build and test the [homepage](https://malcohelper.github.io/multica-acp/), set `CHROME_PATH` to a Chromium executable and run the following from the repository root.
+
+```sh
+cd website
+npm ci
+npm run build
+OUT="$(mktemp -d)" node check.mjs
+```
+
+Use `COVERS=1` on the check command to refresh the README and social images. Rebuild afterward and commit the generated `docs/` directory for GitHub Pages.
 
 Independent project · [MIT](LICENSE)
 

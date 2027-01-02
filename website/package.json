@@ -6,6 +6,8 @@
     "build": "vite build --base=/multica-acp/ --outDir ../docs --emptyOutDir"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
     "@remotion/player": "^4.0.552",
     "motion": "^15.0.3",
     "react": "^19.3.1",

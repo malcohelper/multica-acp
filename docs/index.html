@@ -3,18 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>multica-acp — Your Multica agent, inside T3 Code</title>
+    <title>multica-acp · Multica Cloud in T3 Code</title>
     <meta
       name="description"
       content="Delegate work to Multica Cloud from T3 Code. Track tasks, approve local MCP tools and choose which results to share."
     />
     <link rel="canonical" href="https://malcohelper.github.io/multica-acp/" />
-    <meta name="theme-color" content="#fcfaf4" />
+    <meta name="theme-color" content="#faf8ef" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="multica-acp" />
     <meta
       property="og:title"
-      content="multica-acp — Your Multica agent, inside T3 Code"
+      content="multica-acp · Multica Cloud in T3 Code"
     />
     <meta
       property="og:description"
@@ -29,19 +29,21 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="The Multica ACP adapter connects T3 Code to a remote Multica agent."
+      content="Two cloud agents connect to a smiling pixel computer running T3 Code."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./mark.svg" />
-    <script type="module" crossorigin src="/multica-acp/assets/index-CD-DPcTC.js"></script>
-    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-CK4Hy6Bh.css">
+    <script type="module" crossorigin src="/multica-acp/assets/index-DVfLGVoP.js"></script>
+    <link rel="stylesheet" crossorigin href="/multica-acp/assets/index-BRJ2KzP9.css">
   </head>
   <body>
     <header>
-      <nav>
-        <a class="brand" href="#"
+      <nav aria-label="Main">
+        <a class="brand" href="#hero"
           ><img src="./mark.svg" width="32" height="32" alt="" />multica-acp</a
-        ><a href="#features">Features</a><a href="#commands">Commands</a>
+        >
+        <a href="#workflows">Features</a><a href="#tools">Tools</a
+        ><a href="#commands">Commands</a>
         <a href="#setup">Setup</a>
         <a class="repo" href="https://github.com/malcohelper/multica-acp"
           >GitHub ↗</a
@@ -56,13 +58,23 @@
             href="https://github.com/malcohelper/multica-acp/releases/tag/v1.0.0"
             ><span>v1.0.0</span> Release notes ↗</a
           >
-          <h1>Your Multica<br />agent in <em>T3 Code.</em></h1>
+          <h1>Multica Cloud<br />in <em>T3 Code.</em></h1>
           <p>
-            Delegate work to cloud agents, track tasks and approve local MCP tools without leaving T3 Code.
+            Coordinate cloud agents, run local tools and review code changes
+            from one T3 thread.
           </p>
           <div class="actions">
             <a class="btn" href="#setup">Get started <span>→</span></a>
-            <a href="#features">Explore features <span>↓</span></a>
+            <a class="demo-link" href="#cloud-local"
+              ><svg
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                aria-hidden="true"
+              >
+                <path d="M3 1L15 8L3 15Z" fill="currentColor" /></svg
+              >Try the demo</a
+            >
           </div>
           <div class="shell install">
             <code>npm install -g multica-acp</code><button>Copy</button>
@@ -71,71 +83,276 @@
         <figure>
           <img
             class="desk"
-            src="./desk.svg"
+            src="./island.svg"
             width="640"
-            height="530"
-            alt="An orange computer connected to a cloud agent"
+            height="505"
+            fetchpriority="high"
+            alt="Pixel art of two cloud agents connected to a smiling orange computer on a floating island"
           />
         </figure>
       </section>
-      <section class="flow" aria-label="How it works">
-        <div>
-          <svg viewBox="0 0 32 32">
-            <rect x="2" y="4" width="28" height="24" rx="4" />
-            <path d="M2 11H30M7 7.5H8M11 7.5H12M9 16L13 19L9 22M17 22H23" />
-          </svg>
-          <div><strong>T3 Code</strong><span>Write in your editor</span></div>
-        </div>
-        <span aria-hidden="true">⟷</span>
-        <div>
-          <img src="./mark.svg" width="36" height="36" alt="" />
-          <div><strong>multica-acp</strong><span>ACP + MCP</span></div>
-        </div>
-        <span aria-hidden="true">⟷</span>
-        <div>
-          <svg viewBox="0 0 32 32">
-            <path d="M8 25a6 6 0 0 1-1-12 9 9 0 0 1 17-2 7 7 0 0 1 0 14Z" />
-            <path d="M12 16V18M19 16V18" />
-          </svg>
-          <div><strong>Multica</strong><span>Your remote agent</span></div>
+      <div class="facts" aria-label="Adapter overview">
+        <a href="#tools"><strong>30</strong> MCP tools</a>
+        <a href="#commands"><strong>31</strong> ACP commands</a>
+        <a href="#setup"><strong>2</strong> ways to connect</a>
+        <a href="https://github.com/malcohelper/multica-acp/blob/main/LICENSE"
+          ><strong>MIT</strong> open source</a
+        >
+      </div>
+      <section id="workflows" class="wrap wide">
+        <div class="label"><i></i> Workflows in v1.0.0</div>
+        <h2>What can I ask T3?</h2>
+        <div class="workflow-grid">
+          <div role="group" aria-label="Example workflows">
+            <button data-example="team" aria-pressed="true">
+              <span>01</span> Coordinate agents
+            </button>
+            <button data-example="patch" aria-pressed="false">
+              <span>02</span> Review changes
+            </button>
+            <button data-example="usage" aria-pressed="false">
+              <span>03</span> Check token usage
+            </button>
+          </div>
+          <div class="samples">
+            <article id="team">
+              <div class="shell">
+                <code
+                  >Show me the status of the checkout group. Compare completed
+                  replies and list their artifacts.</code
+                ><button>Copy</button>
+              </div>
+              <p>
+                Use one group ID to follow separate agent chats. T3 can collect
+                results without forwarding one agent’s reply to another.
+              </p>
+              <div class="sample">
+                <small>Example · checkout</small>
+                <div>
+                  <strong>API</strong><span>Completed</span
+                  ><code>schema.json</code>
+                </div>
+                <div>
+                  <strong>QA</strong><span>Completed</span
+                  ><code>report.txt</code>
+                </div>
+                <div>
+                  <strong>Design</strong><span>Running</span><code>—</code>
+                </div>
+              </div>
+            </article>
+            <article id="patch">
+              <div class="shell">
+                <code
+                  >Check the bound Git worktree. Preview the patch for
+                  src/cart.ts and wait for my approval before editing.</code
+                ><button>Copy</button>
+              </div>
+              <p>
+                Review a completed task’s diff against files you select. If the
+                branch, commit or file changes during review, check the
+                workspace and preview again.
+              </p>
+              <div class="sample">
+                <small>Example · src/cart.ts</small>
+                <pre><del>- return items[0].price;</del>
+<ins>+ return items[0]?.price ?? 0;</ins></pre>
+              </div>
+            </article>
+            <article id="usage">
+              <div class="shell">
+                <code
+                  >Show reported input, output and cache tokens by agent for the
+                  checkout group. Flag any missing reports.</code
+                ><button>Copy</button>
+              </div>
+              <p>
+                Compare up to 20 tasks per page. Cache reads and writes have
+                separate counters. A missing report is not counted as zero.
+              </p>
+              <div class="sample">
+                <small>Example · API agent</small>
+                <div>
+                  <strong>Input / output</strong><code>8,140 / 1,205</code>
+                </div>
+                <div>
+                  <strong>Cache read / write</strong><code>2,180 / 420</code>
+                </div>
+                <div>
+                  <strong>Usage reported</strong><code>4 of 5 tasks</code>
+                </div>
+              </div>
+            </article>
+          </div>
         </div>
       </section>
-
       <section id="cloud-local" class="wrap wide">
-        <div class="section-head">
-          <div class="label"><i></i> NEW IN v1.0.0</div>
-          <h2>Cloud tasks, local tools.</h2>
-          <p>Keep your current T3 agent and connect Multica as an MCP server. Or select a cloud agent directly through ACP.</p>
+        <div>
+          <div class="label"><i></i> MCP · Interactive demo</div>
+          <h2>Try a local<br />tool request.</h2>
+          <p>
+            A cloud agent wants to check your local app. Try approving a
+            Playwright snapshot, then decide whether the result goes back to the
+            agent.
+          </p>
+          <p class="fine">
+            This example runs entirely in your browser. No tool calls, file
+            reads or cloud requests.
+          </p>
+          <a
+            class="more"
+            href="https://github.com/malcohelper/multica-acp#approve-in-t3-chat"
+            >How permissions work ↗</a
+          >
         </div>
-        <div class="details-list">
-          <article class="detail-card">
-            <div class="detail-meta"><b>01</b><span class="detail-tag">30 MCP TOOLS</span></div>
-            <div class="detail-body">
-              <h3>Check your T3 connection</h3>
-              <p>Ask T3 to run <code>multica_doctor</code> to check the adapter version, approval mode and live connection. You can also check Cloud access without sending a task.</p>
-              <div class="shell"><code>multica-acp mcp --workspace sit</code><button>Copy</button></div>
-              <p>Replace <code>sit</code> with your workspace slug. In ACP Chat Mode, use <code>/mc:track</code> to share a task with the same local registry.</p>
+        <div class="simulation">
+          <div class="window-bar">
+            <span aria-hidden="true">● ● ●</span> T3 Code / Demo
+            <button id="reset">Restart ↺</button>
+          </div>
+          <div class="scene" aria-live="polite" aria-atomic="true">
+            <div class="speaker">
+              <img src="./mark.svg" width="26" height="26" alt="" />QA agent
+              <span>Multica Cloud</span>
             </div>
-          </article>
-          <article class="detail-card">
-            <div class="detail-meta"><b>02</b><span class="detail-tag">T3 CHAT</span></div>
-            <div class="detail-body">
-              <h3>Decide what runs and what leaves your machine</h3>
-              <p>A cloud agent can request a tool your T3 agent already has, such as a Playwright snapshot. Review the arguments in chat, then review the text before T3 sends it back as a follow-up.</p>
-              <div class="compare-grid">
-                <div class="compare-box"><h4>Allow once</h4><p>Approve once or allow for 15 minutes or an hour. Review execution and sharing separately. Inspect recent decisions in T3.</p></div>
-                <div class="compare-box is-accent"><h4>Always allow in this thread</h4><p>Remember calls to this tool from the same agent, even with new arguments. Remember sharing separately for the same cloud chat. Revoking a permission also cancels pending prompts for that step in this thread.</p></div>
+            <p id="line">
+              Can I inspect your local checkout page using Playwright?
+            </p>
+            <div class="review">
+              <div id="phase">01 / 02 · Review local call</div>
+              <pre id="payload">playwright.browser_snapshot({})</pre>
+              <div id="decisions">
+                <button id="yes">Run once</button
+                ><button id="no">Decline</button>
               </div>
-              <p>Enable <code>MULTICA_APPROVAL=chat</code> for a trusted T3 agent. <a href="https://github.com/malcohelper/multica-acp#approve-in-t3-chat">Read the approval guide ↗</a></p>
             </div>
-          </article>
+          </div>
+        </div>
+      </section>
+      <section id="setup">
+        <div class="wrap wide">
+          <div class="label"><i></i> Quick start</div>
+          <h2>Choose your connection.</h2>
+          <p>
+            Use Node.js 22.13 or newer and sign in with the Multica CLI. Both
+            modes use your existing login.
+          </p>
+          <div class="setup-grid">
+            <div>
+              <h3>1. Install and check access</h3>
+              <div class="shell">
+                <code>npm install -g multica-acp</code><button>Copy</button>
+              </div>
+              <div class="shell">
+                <code>multica-acp workspaces</code><button>Copy</button>
+              </div>
+              <label for="slug">Workspace slug or ID</label>
+              <input
+                id="slug"
+                value="sit"
+                maxlength="128"
+                autocomplete="off"
+                spellcheck="false"
+                required
+                pattern="[a-zA-Z0-9_][a-zA-Z0-9_\-]*"
+                aria-describedby="slug-help"
+              />
+              <p id="slug-help">
+                Replace sit with your workspace. The commands update locally.
+              </p>
+              <div class="shell">
+                <code data-template="doctor"
+                  >multica-acp doctor --workspace sit</code
+                ><button>Copy</button>
+              </div>
+            </div>
+            <div>
+              <h3>2. Connect T3 Code</h3>
+              <div class="switches" role="group" aria-label="Connection mode">
+                <button aria-pressed="true" data-mode="mcp">MCP server</button>
+                <button aria-pressed="false" data-mode="serve">
+                  ACP provider
+                </button>
+              </div>
+              <div class="mode" id="mcp">
+                <h4>Keep your current T3 agent</h4>
+                <p>
+                  Add a stdio MCP server. Use <code>multica-acp</code> as the
+                  command and pass each remaining word as a separate argument.
+                </p>
+                <div class="shell">
+                  <code data-template="mcp"
+                    >multica-acp mcp --workspace sit</code
+                  ><button>Copy</button>
+                </div>
+                <p>
+                  Reconnect the server. Ask T3 to run
+                  <code>multica_doctor</code> with
+                  <code>check_cloud: true</code> to verify access without
+                  sending a task.
+                </p>
+              </div>
+              <div class="mode" id="serve">
+                <h4>Chat directly with a cloud agent</h4>
+                <p>
+                  In Settings → Providers, add a provider manually and run a
+                  local command. Set <code>multica-acp</code> as the command
+                  with three separate arguments.
+                </p>
+                <div class="shell">
+                  <code data-template="serve"
+                    >multica-acp serve --workspace sit</code
+                  ><button>Copy</button>
+                </div>
+                <p>
+                  Select your Multica agent in the model picker and send
+                  <code>/mc:status</code>. Use <code>/mc</code> to browse
+                  commands.
+                </p>
+              </div>
+            </div>
+          </div>
+          <details>
+            <summary>How do I connect both modes?</summary>
+            <p>
+              Add the MCP server and ACP provider with the same adapter home and
+              login. In an ACP chat, run <code>/mc:track</code> and approve
+              sharing the latest task. Your T3 agent can then follow it through
+              MCP. Use <code>/mc:untrack TASK_ID</code> in the original chat to
+              remove the local mapping.
+            </p>
+          </details>
+          <details>
+            <summary>How can I start with read-only access?</summary>
+            <p>
+              Set <code>MULTICA_MCP_READ_ONLY=1</code> on the MCP server and
+              reconnect. The 16 inspection tools can read cloud data and update
+              the status cache. Sending tasks, running local checks and
+              downloading artifacts are disabled.
+            </p>
+          </details>
+          <details>
+            <summary>Can I approve local tools in T3 chat?</summary>
+            <p>
+              Set <code>MULTICA_APPROVAL=chat</code> for a trusted T3 agent and
+              reconnect. You can approve just once, for 15 minutes, for an hour
+              or for the thread when offered. Execution and sharing have
+              separate permissions. Remembered grants can cover different
+              arguments and private results. Revoke them with
+              <code>multica_t3_permissions</code>.
+            </p>
+            <p>
+              Sending an approved result starts a follow-up task in the same
+              chat. It cannot resume an in-flight cloud tool call.
+            </p>
+          </details>
         </div>
       </section>
       <section id="features">
         <div class="wrap wide">
           <div class="section-head">
-            <div class="label"><i></i> CORE FEATURES</div>
-            <h2>See it in action.</h2>
+            <div class="label"><i></i> ACP · Workflow gallery</div>
+            <h2>Inside an ACP chat.</h2>
             <p>
               Choose a workflow to see example messages and replies. This demo
               runs locally.
@@ -155,13 +372,11 @@
           </p>
         </div>
         <div class="details-list">
-          <article id="detail-stream" class="detail-card">
-            <div class="detail-meta">
-              <b>01</b>
-              <span class="detail-tag">TRANSPORT</span>
-            </div>
+          <details id="detail-stream" class="detail-card">
+            <summary>
+              <b>01</b> WebSocket streaming with polling fallback
+            </summary>
             <div class="detail-body">
-              <h3>WebSocket streaming with polling fallback</h3>
               <p>
                 The adapter uses your Multica CLI credentials to connect to your
                 existing agent. Your prompt travels to Multica and the reply
@@ -190,15 +405,11 @@
                 </div>
               </dl>
             </div>
-          </article>
+          </details>
 
-          <article id="detail-context" class="detail-card">
-            <div class="detail-meta">
-              <b>02</b>
-              <span class="detail-tag">LOCAL CONTEXT</span>
-            </div>
+          <details id="detail-context" class="detail-card">
+            <summary><b>02</b> Pin local files without auto-uploading</summary>
             <div class="detail-body">
-              <h3>Pin local files without auto-uploading</h3>
               <p>
                 Store your working file list inside local SQLite
                 (<code>context_files</code>) so it stays intact across editor
@@ -230,15 +441,11 @@
                 </div>
               </dl>
             </div>
-          </article>
+          </details>
 
-          <article id="detail-diffs" class="detail-card">
-            <div class="detail-meta">
-              <b>03</b>
-              <span class="detail-tag">CODE EDITS</span>
-            </div>
+          <details id="detail-diffs" class="detail-card">
+            <summary><b>03</b> Review the diff before editing files</summary>
             <div class="detail-body">
-              <h3>Review the diff before editing files</h3>
               <p>
                 When the agent responds with fenced unified diff blocks, the
                 adapter validates that every hunk targets only files you shared
@@ -272,15 +479,13 @@
                 </div>
               </dl>
             </div>
-          </article>
+          </details>
 
-          <article id="detail-tracking" class="detail-card">
-            <div class="detail-meta">
-              <b>04</b>
-              <span class="detail-tag">GOVERNANCE</span>
-            </div>
+          <details id="detail-tracking" class="detail-card">
+            <summary>
+              <b>04</b> Private chat stays separate from shared issues
+            </summary>
             <div class="detail-body">
-              <h3>Private chat stays separate from shared issues</h3>
               <p>
                 Use <code>mc: link DEV-42</code> to associate a thread with an
                 existing issue locally. Linking does not publish anything. Only
@@ -309,15 +514,13 @@
                 </div>
               </div>
             </div>
-          </article>
+          </details>
 
-          <article id="detail-resume" class="detail-card">
-            <div class="detail-meta">
-              <b>05</b>
-              <span class="detail-tag">PERSISTENCE</span>
-            </div>
+          <details id="detail-resume" class="detail-card">
+            <summary>
+              <b>05</b> Recent messages can return after you delete a chat
+            </summary>
             <div class="detail-body">
-              <h3>Recent messages can return after you delete a chat</h3>
               <p>
                 Memory is on by default. If Multica returns a 404, the adapter
                 opens a new chat and sends recent exchanges once with your next
@@ -360,13 +563,10 @@
                 </div>
               </dl>
             </div>
-          </article>
-          <article id="detail-handoff" class="detail-card">
-            <div class="detail-meta">
-              <b>06</b><span class="detail-tag">HANDOFF</span>
-            </div>
+          </details>
+          <details id="detail-handoff" class="detail-card">
+            <summary><b>06</b> Change providers in the same T3 thread</summary>
             <div class="detail-body">
-              <h3>Change providers in the same T3 thread</h3>
               <p>
                 Switch to Multica and send
                 <code>mc: handoff preview</code> first. Review the pending
@@ -410,198 +610,44 @@
                 </div>
               </dl>
             </div>
-          </article>
+          </details>
         </div>
-
+      </section>
+      <section id="tools" class="wrap wide">
+        <div class="label"><i></i> Reference</div>
+        <h2>Find a tool or command.</h2>
+        <p>
+          Search MCP tools and ACP commands together. Commands can behave
+          differently in Chat Mode and Issue Mode.
+        </p>
+        <div class="finder">
+          <input
+            type="search"
+            id="search"
+            placeholder="Search by name or purpose"
+            aria-label="Search MCP tools and ACP commands"
+          />
+          <output id="matches" for="search"
+            >30 MCP tools · 31 ACP commands</output
+          >
+        </div>
+        <div id="catalog"><details><summary>Connect and inspect <small>3</small></summary><div class="tool"><code>multica_doctor</code><p>Check the running adapter version, read-only mode, T3 approval mode and watch connection locally. Set <code>check_cloud: true</code> to count visible agents without sending a message. Listing agents does not guarantee permission to invoke them.</p></div><div class="tool"><code>multica_list_agents</code><p>Lists exact agent names, IDs and availability.</p></div><div class="tool"><code>multica_get_issue</code><p>Reads <code>issue</code> by key or ID. Description text supports <code>offset</code>.</p></div></details><details><summary>Tasks and live updates <small>9</small></summary><div class="tool"><code>multica_send_task</code><p>Sends <code>message</code> to <code>agent</code> by exact name or ID. A new chat is created unless <code>follow_up_task_id</code> selects an earlier chat for the same agent. Returns <code>task_id</code> after acceptance. Optional <code>group_id</code> is inherited by follow-ups. Supply a fresh <code>request_id</code> for duplicate protection.</p></div><div class="tool"><code>multica_list_tasks</code><p>Lists tracked tasks newest first with saved status, timestamps and parent IDs. Filter by <code>agent_id</code>, <code>group_id</code>, <code>source</code> (acp or mcp) or <code>status</code>. Use <code>active</code> for tasks without a known terminal state. Pass <code>next_offset</code> as <code>offset</code> to continue. Limit defaults to 20, maximum 50.</p></div><div class="tool"><code>multica_task_status</code><p>Reports queue position, running, awaiting_reply, completed or failed for <code>task_id</code>.</p></div><div class="tool"><code>multica_task_events</code><p>Shows filtered text and tool events for <code>task_id</code>. Pass <code>next_seq</code> as <code>after_seq</code>. Limit defaults to 20, maximum 50. Internal reasoning is excluded.</p></div><div class="tool"><code>multica_task_result</code><p>Reads the matching agent reply and file metadata for <code>task_id</code>. Pass <code>next_offset</code> as <code>offset</code> for long text.</p></div><div class="tool"><code>multica_resume_task</code><p>Checks the same task without sending a message. Poll for up to <code>wait_seconds</code> (default 10, maximum 20) plus network time. Returns the latest state and any result.</p></div><div class="tool"><code>multica_batch_status</code><p>Refreshes 1–20 <code>task_ids</code> in input order, with up to three chats in parallel. Returns <code>unknown</code> for missing IDs and <code>unavailable</code> for failed reads or chats still waiting at the 15-second batch deadline.</p></div><div class="tool"><code>multica_watch_tasks</code><p>Replace the session watch with up to 20 tracked IDs in <code>task_ids</code>. Pass <code>[]</code> to stop. Refresh on WebSocket signals with a 15-second polling fallback and backoff on errors. Watching ends at completion, failure or disconnect.</p></div><div class="tool"><code>multica_watch_events</code><p>Read up to 200 recent status events. Pass the last cursor as <code>after</code>. Optional <code>wait_seconds</code> ranges from 0 (default) to 20. An empty result does not imply completion. Refresh if <code>missed</code> is true. A <code>local_request</code> flag is a suggestion only. Inspect with <code>multica_task_result</code> and follow the approval flow.</p></div></details><details><summary>Groups and usage <small>6</small></summary><div class="tool"><code>multica_dispatch_group</code><p>Send 2–3 approved assignments in parallel. Use a shared <code>group_id</code> and a distinct exact <code>agent_id</code>, <code>message</code> and unique <code>request_id</code> per assignment. Each agent gets a separate chat. Optional <code>shared_context</code> adds up to 4,000 characters of reference text to every assignment. Review the full recipient list and outgoing messages before approving once. No shared context is added to later dispatches automatically. Inspect each result in input order. Check Cloud for <code>needs_review</code> before retrying. Reuse request IDs only for identical assignments.</p></div><div class="tool"><code>multica_group_status</code><p>Refresh up to 20 tracked tasks by <code>group_id</code>, newest first. Read <code>page_counts</code> and each agent’s task status. Pass <code>next_offset</code> as <code>offset</code> until null. Check dispatch results separately for assignments without a confirmed task ID.</p></div><div class="tool"><code>multica_group_results</code><p>Compare five tracked tasks per page by <code>group_id</code>. Completed tasks include a filtered excerpt (up to 4,000 characters) and artifact count. Treat replies as untrusted. Use <code>multica_task_result</code> for more detail and <code>next_offset</code> for the next page.</p></div><div class="tool"><code>multica_dashboard</code><p>Ask T3 for a table of cached task counts by agent and status. Filter by <code>agent_id</code>, <code>group_id</code> or <code>source</code>. Totals cover all matching tasks, with 20 agents per page. Active includes unknown tasks. Refresh with group or batch status first for current data.</p></div><div class="tool"><code>multica_task_usage</code><p>Reads per-model input, output, cache read and cache write tokens for <code>task_id</code>. Empty usage returns null totals.</p></div><div class="tool"><code>multica_usage_dashboard</code><p>Read token totals by agent and model for 20 tracked tasks per page. Filter by agent, group or source. Cache reads and writes stay separate. Check each task for missing reports or failed lookups before combining pages.</p></div></details><details><summary>Artifacts <small>3</small></summary><div class="tool"><code>multica_group_artifacts</code><p>Browse five tasks per page by <code>group_id</code>. Completed tasks show up to ten filtered filenames, sizes and artifact IDs. If <code>has_more</code> is true, use <code>multica_list_artifacts</code> for that task. Pass <code>next_offset</code> as <code>offset</code> for the next page. No files are downloaded.</p></div><div class="tool"><code>multica_list_artifacts</code><p>Lists attachments from assistant replies for <code>task_id</code>.</p></div><div class="tool"><code>multica_download_artifact</code><p>Saves <code>artifact_id</code> from that task under a private download directory in the adapter home (20 MiB limit). Returns a local path.</p></div></details><details><summary>Git and file review <small>4</small></summary><div class="tool"><code>multica_workspace_context</code><p>Inspect the MCP working directory, which can differ from the active T3 project. No automatic upload.</p></div><div class="tool"><code>multica_task_workspace</code><p>Verify the MCP worktree first. Use <code>action: "bind"</code> with a tracked task ID to remember the worktree location, branch and HEAD locally. Inspect for drift with <code>inspect</code> (default). Use <code>unbind</code> before changing the association. This grants no file permissions.</p></div><div class="tool"><code>multica_share_file</code><p>Select one text file relative to the bound Git root (up to 12,000 characters). Review the filtered JSON before approving a follow-up in the original chat. Check for sensitive data even after filtering. Reuse the same <code>request_id</code> on retry.</p></div><div class="tool"><code>multica_review_patch</code><p>Bind the completed task containing the fenced diff. Supply up to eight user-selected existing files in <code>paths</code> relative to the Git root. Review the generated diff before one-time approval. Modified files stay local and unstaged. Previews over 12,000 characters or requiring redaction are refused.</p></div></details><details><summary>Local tools and approvals <small>5</small></summary><div class="tool"><code>multica_t3_permissions</code><p>Inspect remembered grants for <code>thread_id</code>. Set <code>history_limit</code> to an integer from 1 to 100 to include recent decisions, newest first. Set <code>revoke</code> to <code>execute</code>, <code>share</code> or <code>all</code> to clear them.</p></div><div class="tool"><code>multica_t3_request</code><p>Match a completed cloud task to a user-selected T3 server and tool. Ask for permission and return the exact arguments for the host agent.</p></div><div class="tool"><code>multica_t3_report</code><p>Preview the host-provided tool result and approve a follow-up in the original chat. Set <code>watch_follow_up: true</code> to monitor the new task alongside existing watches. Check <code>watch_status</code> for <code>watching</code>, <code>full</code>, <code>watch_changed</code> or <code>unavailable</code>. A monitoring failure does not undo delivery. Never resend an accepted report.</p></div><div class="tool"><code>multica_local_checks</code><p>List allowed local check names, working directory and host approval support.</p></div><div class="tool"><code>multica_local_check</code><p>Run a named check after interactive approval. Optional <code>task_id</code> offers a separately approved follow-up.</p></div></details></div>
         <details id="commands" class="cmd-ref">
-          <summary>Command reference · 27 commands</summary>
+          <summary>ACP commands <small>31</small></summary>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Command</th>
-                  <th>Behavior</th>
+                  <th>Mode and behavior</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td><code>/mc:tasks refresh</code></td><td>Refresh the ten latest tracked tasks</td></tr>
-                <tr><td><code>/mc:track</code></td><td>Approve sharing the last chat task with MCP</td></tr>
-                <tr><td><code>/mc:untrack TASK_ID</code></td><td>Remove a shared task from this chat’s registry</td></tr>
-                <tr><td><code>/mc:result TASK_ID</code></td><td>Read the tracked reply or queue position</td></tr>
-                <tr><td><code>/mc:expose</code></td><td>List MCP servers supplied by the ACP client</td></tr>
-                <tr><td><code>/mc:local</code></td><td>Discover available local checks</td></tr>
-                <tr><td><code>/mc:bridge TASK_ID</code></td><td>Review a cloud request for a local tool</td></tr>
-                <tr>
-                  <td><code>mc: handoff [status]</code></td>
-                  <td>Show strategy, pending items and byte counts</td>
-                </tr>
-                <tr>
-                  <td><code>mc: handoff preview</code></td>
-                  <td>Inspect filtered history before sharing</td>
-                </tr>
-                <tr>
-                  <td><code>mc: handoff compact</code></td>
-                  <td>Limit history to 2,000 bytes</td>
-                </tr>
-                <tr>
-                  <td><code>mc: handoff off</code></td>
-                  <td>Discard pending history and disable transfer</td>
-                </tr>
-                <tr>
-                  <td><code>mc: handoff on</code></td>
-                  <td>Enable the normal 8,000-byte limit</td>
-                </tr>
-                <tr>
-                  <td><code>mc: memory [on/off]</code></td>
-                  <td>
-                    Check memory, enable it or clear and disable the recovery
-                    buffer
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: forget</code></td>
-                  <td>
-                    Clear and disable handoff, memory and transcript caching for
-                    this session
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: status</code></td>
-                  <td>
-                    Runtime availability, stream mode, memory, pinned context
-                    count, linked issue and last run ID
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: usage</code></td>
-                  <td>Input, output and cache tokens for the last chat run</td>
-                </tr>
-                <tr>
-                  <td><code>mc: context [list]</code></td>
-                  <td>
-                    List pinned local files with byte sizes and availability
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: context add PATH...</code></td>
-                  <td>Validate and pin workspace paths locally (no upload)</td>
-                </tr>
-                <tr>
-                  <td><code>mc: context rm PATH...</code></td>
-                  <td>Remove one or more pinned paths</td>
-                </tr>
-                <tr>
-                  <td><code>mc: context clear</code></td>
-                  <td>Clear all pinned context paths for this session</td>
-                </tr>
-                <tr>
-                  <td><code>mc: file [PATH...]</code></td>
-                  <td>
-                    Ask approval and share explicit paths or pinned context
-                    files
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: review</code></td>
-                  <td>Preview the combined unified diff for pending edits</td>
-                </tr>
-                <tr>
-                  <td><code>mc: apply</code></td>
-                  <td>
-                    Ask for approval and check all target files before applying
-                    changes
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: link KEY</code></td>
-                  <td>Save a local link to an issue key or UUID</td>
-                </tr>
-                <tr>
-                  <td><code>mc: post TASK</code></td>
-                  <td>
-                    Ask approval to post a shared comment mentioning the agent
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>mc: runs</code></td>
-                  <td>Show issue status, up to ten runs and token totals</td>
-                </tr>
-                <tr>
-                  <td><code>mc: unlink</code></td>
-                  <td>Clear the local issue association</td>
-                </tr>
+                <tr><td><code>/mc</code></td><td><div><strong>Chat</strong> · Show Multica ACP command reference or run a /mc subcommand <code>status | issue KEY | handoff | sync | files | ...</code></div><div><strong>Issue</strong> · Show Multica ACP command reference</div></td></tr><tr><td><code>/mc:status</code></td><td><div><strong>Chat</strong> · Show agent status, stream mode, memory, handoff, context, and linked issue</div><div><strong>Issue</strong> · Show current Issue Mode binding and tracked run status</div></td></tr><tr><td><code>/mc:expose</code></td><td><div><strong>Chat</strong> · List T3 session MCP servers or enable one for approved calls <code>SERVER on | off (optional)</code></div></td></tr><tr><td><code>/mc:bridge</code></td><td><div><strong>Chat</strong> · Review a tracked cloud task’s local tool request and approve sharing separately <code>TASK_ID</code></div></td></tr><tr><td><code>/mc:local</code></td><td><div><strong>Chat</strong> · Discover local MCP tools or run a check. Put tool and arguments as JSON on the next line. <code>SERVER [TASK_ID] (optional)</code></div></td></tr><tr><td><code>/mc:tasks</code></td><td><div><strong>Chat</strong> · List up to ten tracked tasks across agents or refresh their status <code>refresh | active | failed (optional)</code></div></td></tr><tr><td><code>/mc:track</code></td><td><div><strong>Chat</strong> · Share the last chat task with MCP clients after approval</div></td></tr><tr><td><code>/mc:untrack</code></td><td><div><strong>Chat</strong> · Remove a shared ACP task from this chat’s local registry <code>TASK_ID</code></div></td></tr><tr><td><code>/mc:result</code></td><td><div><strong>Chat</strong> · Read a tracked task reply without sending a message <code>TASK_ID</code></div></td></tr><tr><td><code>/mc:issue</code></td><td><div><strong>Chat</strong> · Bind this thread to a Multica issue and enable Issue Mode <code>ISSUE-KEY</code></div></td></tr><tr><td><code>/mc:resume</code></td><td><div><strong>Chat</strong> · Reconnect to the active Multica chat task without sending another message</div><div><strong>Issue</strong> · Reconnect to and stream the pending issue run after stop or restart</div></td></tr><tr><td><code>/mc:sync</code></td><td><div><strong>Chat</strong> · Fetch unseen messages and attachments from the current Multica chat <code>all (optional)</code></div></td></tr><tr><td><code>/mc:files</code></td><td><div><strong>Chat</strong> · List and preview recent attachments in this chat</div><div><strong>Issue</strong> · List or preview attachments on the bound issue</div></td></tr><tr><td><code>/mc:download</code></td><td><div><strong>Chat</strong> · Download a chat attachment by ID (requests approval) <code>ATTACHMENT_ID</code></div><div><strong>Issue</strong> · Download an issue attachment by ID (requests approval) <code>ATTACHMENT_ID</code></div></td></tr><tr><td><code>/mc:handoff</code></td><td><div><strong>Chat</strong> · Inspect or configure T3 cross-provider context handoff <code>status | preview | compact | on | off</code></div></td></tr><tr><td><code>/mc:context</code></td><td><div><strong>Chat</strong> · List, add, remove, or clear pinned local workspace context files <code>list | add PATH... | rm PATH... | clear</code></div></td></tr><tr><td><code>/mc:file</code></td><td><div><strong>Chat</strong> · Share local file(s) with approval (put instruction on the next line) <code>PATH...</code></div></td></tr><tr><td><code>/mc:review</code></td><td><div><strong>Chat</strong> · Preview the pending unified diff patch from /mc:file</div></td></tr><tr><td><code>/mc:apply</code></td><td><div><strong>Chat</strong> · Apply the pending unified diff patch to workspace (requests approval)</div></td></tr><tr><td><code>/mc:memory</code></td><td><div><strong>Chat</strong> · Show or toggle local session recovery memory (for 404 fallback) <code>on | off</code></div></td></tr><tr><td><code>/mc:forget</code></td><td><div><strong>Chat</strong> · Clear local memory and transcript cache, and disable handoff</div></td></tr><tr><td><code>/mc:usage</code></td><td><div><strong>Chat</strong> · Show reported token usage for the last chat run</div><div><strong>Issue</strong> · Show token usage report for the bound issue</div></td></tr><tr><td><code>/mc:link</code></td><td><div><strong>Chat</strong> · Link a Multica issue for /mc:runs and /mc:post (stays in Chat Mode) <code>ISSUE-KEY</code></div></td></tr><tr><td><code>/mc:runs</code></td><td><div><strong>Chat</strong> · Show task runs and aggregate token usage for the linked issue</div><div><strong>Issue</strong> · Show task runs and aggregate token usage on this issue</div></td></tr><tr><td><code>/mc:post</code></td><td><div><strong>Chat</strong> · Post a task comment mentioning this agent on the linked issue <code>TASK</code></div></td></tr><tr><td><code>/mc:unlink</code></td><td><div><strong>Chat</strong> · Clear the linked Multica issue association</div><div><strong>Issue</strong> · Exit Issue Mode and clear any tracked issue link</div></td></tr><tr><td><code>/mc:steer</code></td><td><div><strong>Issue</strong> · Send a steering comment to supplement the active issue run <code>TEXT</code></div></td></tr><tr><td><code>/mc:cancel</code></td><td><div><strong>Issue</strong> · Request cancellation of the active dedicated issue run</div></td></tr><tr><td><code>/mc:history</code></td><td><div><strong>Issue</strong> · Show up to 10 recent comments on the bound issue</div></td></tr><tr><td><code>/mc:detach</code></td><td><div><strong>Issue</strong> · Stop tracking the pending turn locally while staying in Issue Mode</div></td></tr><tr><td><code>/mc:chat</code></td><td><div><strong>Issue</strong> · Exit Issue Mode and return to Multica Chat Mode</div></td></tr>
               </tbody>
             </table>
           </div>
         </details>
-      </section>
-
-      <section id="setup">
-        <div class="wrap">
-          <div class="label"><i></i> QUICK START</div>
-          <h2>Connect in three steps.</h2>
-          <p>
-            Use Node.js 22.13 or newer. Sign in with the Multica CLI and select
-            a workspace where you can chat with an agent.
-          </p>
-          <article class="step-row">
-            <b>01</b>
-            <div>
-              <h3>Install the adapter.</h3>
-              <div class="shell">
-                <code>npm install -g multica-acp</code><button>Copy</button>
-              </div>
-            </div>
-          </article>
-          <article class="step-row">
-            <b>02</b>
-            <div>
-              <h3>List your workspaces.</h3>
-              <div class="shell">
-                <code>multica-acp workspaces</code><button>Copy</button>
-              </div>
-            </div>
-          </article>
-          <article class="step-row">
-            <b>03</b>
-            <div>
-              <h3>Connect T3 Code.</h3>
-              <p>
-                In Settings → Providers, add one provider per workspace (Set up
-                manually → Run a local command). Every visible agent in that
-                workspace appears as a selectable model.
-              </p>
-              <div class="shell">
-                <code>multica-acp</code><button>Copy</button>
-              </div>
-              <p>
-                Use <code>serve</code>, <code>--workspace</code> and your
-                workspace slug as separate arguments (or just <code>serve</code>
-                for your default workspace). Type <code>/mc</code> for slash
-                command autocomplete.
-              </p>
-            </div>
-          </article>
-          <details>
-            <summary>What leaves my machine?</summary>
-            <p>
-              Prompts and text supplied by your editor go to Multica. The file
-              command asks the client for permission to send up to 8 UTF-8 files
-              (64 KiB each, 192 KiB combined). Use supervised mode for manual
-              approvals. Pinned paths stay local until shared. Memory is on by
-              default and can resend recent chat after a 404. Use mc: memory off
-              to opt out.
-            </p>
-          </details>
-          <details>
-            <summary>How does issue tracking work?</summary>
-            <p>
-              Use <code>mc: link DEV-42</code> to save a local association. Use <code>mc: post</code> for a shared comment or <code>/mc:issue KEY</code> for Issue Mode. Check
-              <code>mc: runs</code> for activity and token totals. Private chat
-              stays separate.
-            </p>
-          </details>
-        </div>
       </section>
     </main>
     <footer>

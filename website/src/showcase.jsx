@@ -88,6 +88,7 @@ function Showcase() {
     const target = document.querySelector(feature.detailHref);
     if (!target) return;
     history.pushState(null, "", feature.detailHref);
+    target.open = true;
     target.scrollIntoView({
       behavior: reduced ? "auto" : "smooth",
       block: "start",
